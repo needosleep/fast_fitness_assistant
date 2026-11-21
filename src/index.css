@@ -1,0 +1,89 @@
+@import "tailwindcss";
+
+@theme {
+  --color-obsidian: #0B0D0F;
+  --color-surface: #13161A;
+  --color-surface-elevated: #1A1E24;
+  --color-border-subtle: #252A32;
+  --color-lime-accent: #B8F935;
+  --color-lime-accent-hover: #C8FF57;
+  --color-macro-protein: #3B82F6;
+  --color-macro-fat: #F97316;
+  --color-macro-carbs: #B8F935;
+  --color-macro-water: #22D3EE;
+}
+
+:root {
+  color-scheme: dark;
+  --ui-scale: 1;
+}
+
+html {
+  font-size: calc(16px * var(--ui-scale));
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background-color: #0B0D0F;
+  color: #F4F4F5;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background-color: #0B0D0F;
+  overflow-x: hidden;
+}
+
+/* Custom sleek dark scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #272C35;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #3A4250;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Clean print stylesheet for PDF export */
+@media print {
+  :root {
+    color-scheme: light;
+    --ui-scale: 1 !important;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #111827 !important;
+    font-size: 12pt !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  .print-report {
+    background: #ffffff !important;
+    color: #111827 !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: 100% !important;
+  }
+}
