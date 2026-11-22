@@ -1,38 +1,121 @@
 @import "tailwindcss";
-
-@theme {
-  --color-obsidian: #0B0D0F;
-  --color-surface: #13161A;
-  --color-surface-elevated: #1A1E24;
-  --color-border-subtle: #252A32;
-  --color-lime-accent: #B8F935;
-  --color-lime-accent-hover: #C8FF57;
-  --color-macro-protein: #3B82F6;
-  --color-macro-fat: #F97316;
-  --color-macro-carbs: #B8F935;
-  --color-macro-water: #22D3EE;
-}
+@custom-variant dark (&:where(.dark, .dark *));
 
 :root {
   color-scheme: dark;
   --ui-scale: 1;
+
+  --ff-canvas: #0a0c0e;
+  --ff-header: rgba(11, 13, 16, 0.86);
+  --ff-card: rgba(19, 23, 28, 0.88);
+  --ff-card-solid: #13171c;
+  --ff-card-inner: rgba(14, 17, 21, 0.9);
+  --ff-card-elevated: #1b2028;
+  --ff-input: #14181e;
+  --ff-line: #232933;
+  --ff-line-strong: #323b49;
+
+  --ff-ink: #f4f5f7;
+  --ff-ink-secondary: #c8cdd6;
+  --ff-ink-muted: #8e96a4;
+  --ff-ink-faint: #636b78;
+
+  --ff-accent: #b8f935;
+  --ff-accent-hover: #c9ff5c;
+  --ff-accent-ink: #0b0e08;
+  --ff-accent-text: #b8f935;
+  --ff-accent-soft: rgba(184, 249, 53, 0.13);
+  --ff-accent-border: rgba(184, 249, 53, 0.36);
+
+  --ff-shadow-card: 0 10px 30px -15px rgba(0, 0, 0, 0.65);
+  --ff-ambient-primary: rgba(184, 249, 53, 0.11);
+  --ff-ambient-secondary: rgba(34, 211, 238, 0.08);
+  --ff-ambient-warm: rgba(249, 115, 22, 0.06);
+}
+
+html.light {
+  color-scheme: light;
+
+  --ff-canvas: #f4f6f1;
+  --ff-header: rgba(247, 249, 244, 0.88);
+  --ff-card: rgba(255, 255, 255, 0.9);
+  --ff-card-solid: #ffffff;
+  --ff-card-inner: #f5f7f2;
+  --ff-card-elevated: #ecf0e6;
+  --ff-input: #ffffff;
+  --ff-line: #dfe5d8;
+  --ff-line-strong: #c6d0bc;
+
+  --ff-ink: #121710;
+  --ff-ink-secondary: #323b2e;
+  --ff-ink-muted: #5c6757;
+  --ff-ink-faint: #7c8776;
+
+  --ff-accent: #a9ef26;
+  --ff-accent-hover: #98df18;
+  --ff-accent-ink: #0f1606;
+  --ff-accent-text: #4d7c0f;
+  --ff-accent-soft: rgba(132, 204, 22, 0.14);
+  --ff-accent-border: rgba(101, 163, 13, 0.38);
+
+  --ff-shadow-card: 0 12px 32px -18px rgba(24, 38, 12, 0.14);
+  --ff-ambient-primary: rgba(132, 204, 22, 0.16);
+  --ff-ambient-secondary: rgba(14, 165, 233, 0.1);
+  --ff-ambient-warm: rgba(249, 115, 22, 0.08);
+}
+
+@theme inline {
+  --color-canvas: var(--ff-canvas);
+  --color-card: var(--ff-card);
+  --color-card-solid: var(--ff-card-solid);
+  --color-card-inner: var(--ff-card-inner);
+  --color-card-elevated: var(--ff-card-elevated);
+  --color-input: var(--ff-input);
+  --color-line: var(--ff-line);
+  --color-line-strong: var(--ff-line-strong);
+  --color-ink: var(--ff-ink);
+  --color-ink-secondary: var(--ff-ink-secondary);
+  --color-ink-muted: var(--ff-ink-muted);
+  --color-ink-faint: var(--ff-ink-faint);
+  --color-accent: var(--ff-accent);
+  --color-accent-hover: var(--ff-accent-hover);
+  --color-accent-ink: var(--ff-accent-ink);
+  --color-accent-text: var(--ff-accent-text);
+  --color-accent-soft: var(--ff-accent-soft);
+  --color-accent-border: var(--ff-accent-border);
 }
 
 html {
   font-size: calc(16px * var(--ui-scale));
   font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  background-color: #0B0D0F;
-  color: #F4F4F5;
+  background-color: var(--ff-canvas);
+  color: var(--ff-ink);
+  transition: background-color 0.25s ease, color 0.25s ease;
 }
 
 body {
   margin: 0;
   min-height: 100vh;
-  background-color: #0B0D0F;
+  background-color: var(--ff-canvas);
+  color: var(--ff-ink);
   overflow-x: hidden;
 }
 
-/* Custom sleek dark scrollbar */
+/* Tactile glass card surface */
+.ff-card {
+  background-color: var(--ff-card);
+  border: 1px solid var(--ff-line);
+  box-shadow: var(--ff-shadow-card);
+  backdrop-filter: blur(12px);
+  transition: border-color 0.22s ease, transform 0.22s ease, box-shadow 0.22s ease, background-color 0.25s ease;
+}
+
+.ff-card-interactive:hover {
+  border-color: var(--ff-accent-border);
+  transform: translateY(-2px);
+}
+
+/* Custom scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -43,16 +126,109 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #272C35;
+  background: var(--ff-line-strong);
   border-radius: 9999px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: #3A4250;
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Organic animations */
+@keyframes ff-float-slow {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+  50% {
+    transform: translate3d(14px, -18px, 0) rotate(3deg) scale(1.03);
+  }
+}
+
+@keyframes ff-float-reverse {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+  50% {
+    transform: translate3d(-16px, 14px, 0) rotate(-4deg) scale(1.04);
+  }
+}
+
+@keyframes ff-pulse-soft {
+  0%, 100% {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.05);
+  }
+}
+
+@keyframes ff-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ff-msg-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ff-ecg-flow {
+  0% {
+    stroke-dashoffset: 320;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+.animate-float-slow {
+  animation: ff-float-slow 16s ease-in-out infinite;
+}
+
+.animate-float-reverse {
+  animation: ff-float-reverse 20s ease-in-out infinite;
+}
+
+.animate-pulse-soft {
+  animation: ff-pulse-soft 8s ease-in-out infinite;
+}
+
+.animate-fade-up {
+  animation: ff-fade-up 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-msg-in {
+  animation: ff-msg-in 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-ecg {
+  stroke-dasharray: 320;
+  animation: ff-ecg-flow 6s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-float-slow,
+  .animate-float-reverse,
+  .animate-pulse-soft,
+  .animate-fade-up,
+  .animate-msg-in,
+  .animate-ecg {
+    animation: none !important;
+  }
 }
 
 /* Clean print stylesheet for PDF export */
@@ -71,10 +247,6 @@ body {
 
   .no-print {
     display: none !important;
-  }
-
-  .print-only {
-    display: block !important;
   }
 
   .print-report {

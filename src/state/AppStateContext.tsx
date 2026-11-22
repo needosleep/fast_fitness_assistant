@@ -74,14 +74,37 @@ function createCleanState(name?: string): PersistedState {
 function hydrateState(parsed: Partial<PersistedState> | null): PersistedState {
   const fresh = createCleanState();
   if (!parsed) return fresh;
-  const reports = parsed.reports && parsed.reports.length > 0 ? parsed.reports : fresh.reports;
+  const reports =
+    parsed.reports && parsed.reports.length > 0
+      ? parsed.reports.map((r) => {
+          const legacy = r as DailyReport & { aiNotes?: string };
+          const mergedSummary =
+            legacy.aiNotes && !r.summary.includes(legacy.aiNotes)
+              ? [r.summary, legacy.aiNotes].filter(Boolean).join('\n\n')
+              : r.summary ?? '';
+          return {
+            id: r.id,
+            date: r.date,
+            title: r.title,
+            summary: mergedSummary,
+            waterLiters: r.waterLiters ?? 0,
+            bodyWeightKg: r.bodyWeightKg,
+            meals: r.meals ?? [],
+            workouts: r.workouts ?? [],
+            updatedAt: r.updatedAt ?? new Date().toISOString(),
+          };
+        })
+      : fresh.reports;
+  const customFoods = (parsed.customFoods ?? fresh.customFoods).filter(
+    (f) => f.key !== 'custom_home_syrniki' && !f.name.toLowerCase().includes('домашние сырники'),
+  );
   return {
     profile: parsed.profile ?? fresh.profile,
     units: parsed.units ?? fresh.units,
     uiPrefs: { ...fresh.uiPrefs, ...(parsed.uiPrefs ?? {}) },
     reports,
     messages: parsed.messages && parsed.messages.length > 0 ? parsed.messages : fresh.messages,
-    customFoods: parsed.customFoods ?? fresh.customFoods,
+    customFoods,
   };
 }
 
@@ -115,6 +138,7 @@ interface AppContextValue {
   updateUnits: (next: Partial<UnitPreferences>) => void;
   uiPrefs: UIPreferences;
   updateUIPrefs: (next: Partial<UIPreferences>) => void;
+  toggleTheme: () => void;
 
   targets: CalculatedTargets;
   reports: DailyReport[];
@@ -132,6 +156,7 @@ interface AppContextValue {
   aiQuota: AiQuotaInfo | null;
 
   authUser: AuthUser | null;
+  authLoading: boolean;
   syncStatus: SyncStatus;
   lastSyncedAt: string | null;
   registerAccount: (
@@ -178,9 +203,22 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const [aiQuota, setAiQuota] = useState<AiQuotaInfo | null>(null);
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [authLoading, setAuthLoading] = useState<boolean>(() => Boolean(getStoredAuthToken()));
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('guest');
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const skipNextSyncRef = useRef(false);
+
+  // Sync root theme class (dark / light)
+  useEffect(() => {
+    const root = document.documentElement;
+    if (persisted.uiPrefs.theme === 'light') {
+      root.classList.remove('dark');
+      root.classList.add('light');
+    } else {
+      root.classList.remove('light');
+      root.classList.add('dark');
+    }
+  }, [persisted.uiPrefs.theme]);
 
   // Ensure a report for today always exists (even if user opens app on a new calendar day)
   const todayISO = getTodayISO();
@@ -220,28 +258,33 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const token = getStoredAuthToken();
       if (!token) {
         setSyncStatus('guest');
+        setAuthLoading(false);
         return;
       }
 
-      const me = await apiFetchMe();
-      if (!active) return;
-      if (me.ok && me.data?.user) {
-        setAuthUser(me.data.user);
-        const loaded = await apiLoadState<Partial<PersistedState>>();
+      try {
+        const me = await apiFetchMe();
         if (!active) return;
-        if (loaded.ok && loaded.data?.found && loaded.data.state) {
-          skipNextSyncRef.current = true;
-          const hydrated = hydrateState(loaded.data.state);
-          setPersisted(hydrated);
-          setSelectedReportId(hydrated.reports[0]?.id ?? '');
-          setLastSyncedAt(loaded.data.updatedAt);
+        if (me.ok && me.data?.user) {
+          setAuthUser(me.data.user);
+          const loaded = await apiLoadState<Partial<PersistedState>>();
+          if (!active) return;
+          if (loaded.ok && loaded.data?.found && loaded.data.state) {
+            skipNextSyncRef.current = true;
+            const hydrated = hydrateState(loaded.data.state);
+            setPersisted(hydrated);
+            setSelectedReportId(hydrated.reports[0]?.id ?? '');
+            setLastSyncedAt(loaded.data.updatedAt);
+          }
+          setSyncStatus('synced');
+        } else if (me.status === 401) {
+          setStoredAuthToken(null);
+          setSyncStatus('guest');
+        } else {
+          setSyncStatus('offline');
         }
-        setSyncStatus('synced');
-      } else if (me.status === 401) {
-        setStoredAuthToken(null);
-        setSyncStatus('guest');
-      } else {
-        setSyncStatus('offline');
+      } finally {
+        if (active) setAuthLoading(false);
       }
     })();
     return () => {
@@ -292,6 +335,16 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const updateUIPrefs = (next: Partial<UIPreferences>) => {
     setPersisted((prev) => ({ ...prev, uiPrefs: { ...prev.uiPrefs, ...next } }));
+  };
+
+  const toggleTheme = () => {
+    setPersisted((prev) => ({
+      ...prev,
+      uiPrefs: {
+        ...prev.uiPrefs,
+        theme: prev.uiPrefs.theme === 'dark' ? 'light' : 'dark',
+      },
+    }));
   };
 
   const updateReport = (reportId: string, updater: (prev: DailyReport) => DailyReport) => {
@@ -369,8 +422,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const created: DailyReport = {
       id: `rep-${dateISO}`,
       date: dateISO,
-      title: `Дневник за ${dateISO}`,
-      status: 'verified',
+      title: `День ${dateISO}`,
       summary: '',
       waterLiters: 0,
       bodyWeightKg: persisted.profile.weightKg,
@@ -442,15 +494,18 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setStoredAuthToken(res.data.token);
     setAuthUser(res.data.user);
 
+    const fresh = createCleanState(res.data.user.name);
     const nextState: PersistedState = {
-      ...persisted,
-      profile: {
-        ...persisted.profile,
-        name: res.data.user.name,
+      ...fresh,
+      uiPrefs: {
+        ...fresh.uiPrefs,
+        theme: persisted.uiPrefs.theme,
+        scale: persisted.uiPrefs.scale,
       },
     };
     skipNextSyncRef.current = true;
     setPersisted(nextState);
+    setSelectedReportId(nextState.reports[0]?.id ?? '');
 
     const saveRes = await apiSaveState(nextState);
     if (saveRes.ok && saveRes.data) {
@@ -515,7 +570,6 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     const updatedReport: DailyReport = {
       ...targetReport,
-      status: targetReport.status === 'verified' ? 'partial_ai' : targetReport.status,
       meals: [...targetReport.meals, ...confirmedMeals],
       workouts: [...targetReport.workouts, ...confirmedWorkouts],
       waterLiters: Number((targetReport.waterLiters + waterLiters).toFixed(2)),
@@ -600,6 +654,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     setIsParsing(true);
     try {
+      const currentTotals = calculateDailyTotals(targetReport, targets);
       const { output: parsed, limitReached, rateLimited, quota } =
         await parseWithBestAvailableParser({
           text: clean,
@@ -608,6 +663,23 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             ...persisted.profile.restrictions.dietary,
             ...persisted.profile.restrictions.physical,
           ],
+          dailyContext: {
+            date: targetReport.date,
+            goalLabel: persisted.profile.goalLabel,
+            caloriesIn: currentTotals.caloriesIn,
+            targetCalories: targets.calories,
+            remainingCalories: currentTotals.remainingCalories,
+            proteinIn: currentTotals.protein,
+            targetProtein: targets.protein,
+            fatIn: currentTotals.fat,
+            targetFat: targets.fat,
+            carbsIn: currentTotals.carbs,
+            targetCarbs: targets.carbs,
+            waterLiters: currentTotals.waterLiters,
+            targetWaterLiters: targets.waterLiters,
+            alreadyEaten: targetReport.meals.map((m) => m.title),
+            customNote: persisted.profile.restrictions.customNote,
+          },
         });
 
       if (quota) setAiQuota(quota);
@@ -656,7 +728,6 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         } else {
           updatedReport = {
             ...targetReport,
-            status: targetReport.status === 'verified' ? 'partial_ai' : targetReport.status,
             meals: [...targetReport.meals, ...newMeals],
             workouts: [...targetReport.workouts, ...newWorkouts],
             waterLiters: Number((targetReport.waterLiters + addedWater).toFixed(2)),
@@ -711,66 +782,68 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
         updatedReport = {
           ...targetReport,
-          status: 'draft_ai',
           summary: draftSummary,
-          aiNotes:
-            reportIssues.length > 0
-              ? `Есть замечания (${reportIssues.length}) — проверьте записи перед экспортом.`
-              : 'Показатели проверены и соответствуют ограничениям вашего профиля.',
           updatedAt: new Date().toISOString(),
         };
 
         assistantMsg = {
           id: uid('msg-a'),
           role: 'assistant',
-          text: `Сформировал черновик отчёта за ${targetReport.date}. Откройте карточку ниже, чтобы при желании отредактировать детали.${limitHint}`,
+          text: `Сводка за ${targetReport.date} обновлена. Вы можете открыть её в разделе «История».${limitHint}`,
           timestamp: nowTime,
           reportLinkId: updatedReport.id,
           reportFileLabel: `ОТЧЁТ_${updatedReport.date.split('-').reverse().join('_')}.MD`,
           warnings: reportIssues.length > 0 ? reportIssues.slice(0, 3) : undefined,
         };
       } else if (parsed.intent === 'advice') {
-        const totals = calculateDailyTotals(targetReport, targets);
-        const proteinLeft = Math.max(0, targets.protein - totals.protein);
-        const waterLeft = Math.max(
-          0,
-          Number((targets.waterLiters - totals.waterLiters).toFixed(1)),
-        );
-        const restrList = [
-          ...persisted.profile.restrictions.dietary,
-          ...persisted.profile.restrictions.physical,
-        ];
-        const restrNote =
-          restrList.length > 0 ? ` Учитываю ваши ограничения: ${restrList.join(', ')}.` : '';
-
-        const suggestions: string[] = [];
-        if (proteinLeft > 15) {
+        if (parsed.reply) {
+          assistantMsg = {
+            id: uid('msg-a'),
+            role: 'assistant',
+            text: `${parsed.reply}${limitHint}`,
+            timestamp: nowTime,
+          };
+        } else {
+          // Offline / fallback concrete meal suggestions respecting restrictions and remaining budget
+          const totals = calculateDailyTotals(targetReport, targets);
           const dairyRestricted = persisted.profile.restrictions.dietary.some((d) =>
             d.toLowerCase().includes('лактоз'),
           );
-          suggestions.push(
-            dairyRestricted
-              ? `не хватает около ${proteinLeft} г белка (подойдут куриная грудка, индейка, тунец или яйца)`
-              : `не хватает около ${proteinLeft} г белка (подойдут творог 5%, сырники, куриная грудка или греческий йогурт)`,
+          const vegRestricted = persisted.profile.restrictions.dietary.some(
+            (d) => d.toLowerCase().includes('вегет') || d.toLowerCase().includes('без мяс'),
           );
-        }
-        if (waterLeft > 0.3) {
-          suggestions.push(`до нормы воды осталось ${waterLeft} л`);
-        }
-        if (totals.remainingCalories > 150) {
-          suggestions.push(
-            `в запасе ещё ${formatEnergy(totals.remainingCalories, persisted.units)}`,
-          );
-        } else if (totals.remainingCalories < -100) {
-          suggestions.push(
-            `калорийность выше цели на ${formatEnergy(Math.abs(totals.remainingCalories), persisted.units)} — на вечер лучше лёгкий овощной салат`,
-          );
-        }
 
+          const ideas: string[] = [];
+          if (!vegRestricted) {
+            ideas.push('• Запечённая куриная грудка или индейка (160–180 г) с овощным салатом (~320–360 ккал, много белка)');
+            ideas.push('• Тунец или запечённый лосось (150 г) со свежими овощами (~280–390 ккал)');
+          } else {
+            ideas.push('• Тофу (180 г) с тушёными овощами и зеленью (~240 ккал)');
+            ideas.push('• Чечевица отварная (180 г) с овощным салатом и авокадо (~360 ккал)');
+          }
+          if (!dairyRestricted) {
+            ideas.push('• Творог 5% (180 г) с ягодами или греческий йогурт (~260 ккал)');
+          } else {
+            ideas.push('• Омлет из 2–3 яиц с зеленью и овощами (~280 ккал)');
+          }
+
+          const remText =
+            totals.remainingCalories >= 0
+              ? `В запасе на сегодня ещё ${formatEnergy(totals.remainingCalories, persisted.units)}`
+              : `Дневная норма уже закрыта (выбирайте максимально лёгкий вариант)`;
+
+          assistantMsg = {
+            id: uid('msg-a'),
+            role: 'assistant',
+            text: `Вот несколько подходящих вариантов (${remText}):\n${ideas.join('\n')}${limitHint}`,
+            timestamp: nowTime,
+          };
+        }
+      } else if (parsed.reply) {
         assistantMsg = {
           id: uid('msg-a'),
           role: 'assistant',
-          text: `По балансу за день: ${suggestions.length > 0 ? suggestions.join('; ') : 'все показатели близки к цели'}.${restrNote}`,
+          text: `${parsed.reply}${limitHint}`,
           timestamp: nowTime,
         };
       } else {
@@ -823,6 +896,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     updateUnits,
     uiPrefs: persisted.uiPrefs,
     updateUIPrefs,
+    toggleTheme,
     targets,
     reports: persisted.reports,
     todayReport,
@@ -836,6 +910,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     isParsing,
     aiQuota,
     authUser,
+    authLoading,
     syncStatus,
     lastSyncedAt,
     registerAccount,

@@ -14,8 +14,6 @@ export type WorkoutCategory =
 
 export type WorkoutIntensity = 'low' | 'moderate' | 'high';
 
-export type ReportStatus = 'draft_ai' | 'partial_ai' | 'verified';
-
 export type EntrySource = 'ai' | 'manual' | 'ai_edited';
 
 export type GoalType = 'loss' | 'maintain' | 'gain' | 'recomp';
@@ -27,6 +25,7 @@ export type Gender = 'male' | 'female';
 export type WeightUnit = 'kg' | 'lb';
 export type DistanceUnit = 'km' | 'mi';
 export type EnergyUnit = 'kcal' | 'kj';
+export type ThemeMode = 'dark' | 'light';
 
 export interface UnitPreferences {
   weight: WeightUnit;
@@ -35,6 +34,7 @@ export interface UnitPreferences {
 }
 
 export interface UIPreferences {
+  theme: ThemeMode;
   scale: number; // 0.9 | 1 | 1.1 | 1.2
   assistantWidth: number; // px on desktop (320..680)
   assistantOpenDesktop: boolean;
@@ -118,9 +118,7 @@ export interface DailyReport {
   id: string;
   date: string; // YYYY-MM-DD
   title: string;
-  status: ReportStatus;
   summary: string;
-  aiNotes?: string;
   waterLiters: number;
   bodyWeightKg?: number;
   meals: MealEntry[];
@@ -208,6 +206,26 @@ export interface AssistantParseOutput {
   water?: ParsedWaterEntity;
   unrecognizedFragments: string[];
   rawText: string;
+  /** Personalized assistant answer when intent is 'advice' or general Q&A */
+  reply?: string;
+}
+
+export interface DailyContextSnapshot {
+  date: string;
+  goalLabel: string;
+  caloriesIn: number;
+  targetCalories: number;
+  remainingCalories: number;
+  proteinIn: number;
+  targetProtein: number;
+  fatIn: number;
+  targetFat: number;
+  carbsIn: number;
+  targetCarbs: number;
+  waterLiters: number;
+  targetWaterLiters: number;
+  alreadyEaten: string[];
+  customNote?: string;
 }
 
 export interface PendingParsedProposal {

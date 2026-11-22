@@ -2,7 +2,7 @@ import http from 'node:http';
 import https from 'node:https';
 
 /**
- * Server-side LLM Structured Outputs adapter for FastFitnessAssistent.
+ * Server-side LLM Structured Outputs adapter for FastFitnessAssistant.
  * Uses IPv4-first node:https/node:http requests to avoid Node undici IPv6 hangs.
  * Supports:
  *  - Google Gemini API (generativelanguage.googleapis.com / Vertex Express)
@@ -15,7 +15,7 @@ export const ASSISTANT_PARSE_JSON_SCHEMA = {
   schema: {
     type: 'object',
     additionalProperties: false,
-    required: ['intent', 'confidence', 'foods', 'workouts', 'water', 'unrecognizedFragments'],
+    required: ['intent', 'confidence', 'foods', 'workouts', 'water', 'unrecognizedFragments', 'reply'],
     properties: {
       intent: {
         type: 'string',
@@ -25,6 +25,9 @@ export const ASSISTANT_PARSE_JSON_SCHEMA = {
         type: 'number',
         minimum: 0,
         maximum: 1,
+      },
+      reply: {
+        type: ['string', 'null'],
       },
       foods: {
         type: 'array',
@@ -236,6 +239,11 @@ export function sanitizeParsedOutput(raw, originalText) {
     ? raw.unrecognizedFragments.filter((x) => typeof x === 'string')
     : [];
 
+  const reply =
+    typeof raw.reply === 'string' && raw.reply.trim() && raw.reply.trim() !== 'null'
+      ? raw.reply.trim().slice(0, 1200)
+      : undefined;
+
   return {
     intent,
     confidence,
@@ -244,6 +252,7 @@ export function sanitizeParsedOutput(raw, originalText) {
     water,
     unrecognizedFragments,
     rawText: originalText,
+    reply,
   };
 }
 
@@ -267,17 +276,33 @@ function stripJsonFences(text) {
   return trimmed;
 }
 
-function buildSystemPrompt({ catalogHints, restrictions }) {
+function buildSystemPrompt({ catalogHints, restrictions, dailyContext }) {
+  const ctxLines = [];
+  if (dailyContext && typeof dailyContext === 'object') {
+    ctxLines.push(
+      `Текущий дневник пользователя (${dailyContext.date || 'сегодня'}, цель: ${dailyContext.goalLabel || 'не указана'}):`,
+      `- Калории: ${dailyContext.caloriesIn ?? 0} / ${dailyContext.targetCalories ?? 2000} ккал (осталось ${dailyContext.remainingCalories ?? 0} ккал)`,
+      `- Белки: ${dailyContext.proteinIn ?? 0}/${dailyContext.targetProtein ?? 120} г, Жиры: ${dailyContext.fatIn ?? 0}/${dailyContext.targetFat ?? 65} г, Углеводы: ${dailyContext.carbsIn ?? 0}/${dailyContext.targetCarbs ?? 220} г, Вода: ${dailyContext.waterLiters ?? 0}/${dailyContext.targetWaterLiters ?? 2.3} л`,
+    );
+    if (Array.isArray(dailyContext.alreadyEaten) && dailyContext.alreadyEaten.length > 0) {
+      ctxLines.push(`- Уже съедено сегодня: ${dailyContext.alreadyEaten.slice(0, 10).join(', ')}`);
+    }
+    if (dailyContext.customNote) {
+      ctxLines.push(`- Предпочтения пользователя: ${String(dailyContext.customNote).slice(0, 200)}`);
+    }
+  }
+
   return [
-    'Ты — точный парсер записей питания и физической активности для сервиса FastFitnessAssistent.',
+    'Ты — умный фитнес- и нутрициологический ассистент сервиса FastFitnessAssistant.',
     'Верни ТОЛЬКО валидный JSON строго по схеме:',
-    '{"intent":"log_entries"|"create_report_draft"|"advice"|"unknown","confidence":0.9,"foods":[{"catalogKey":null|"ключ","rawName":"Название блюда","grams":200,"slot":"breakfast"|"lunch"|"dinner"|"snack","quantityHint":null,"estimatedPer100g":{"kcal":140,"protein":6,"fat":4,"carbs":20}}],"workouts":[{"category":"running"|"strength"|"walking"|"cycling"|"swimming"|"mobility"|"cardio"|"other","rawTitle":"Название","durationMin":30,"distanceKm":null,"intensity":"low"|"moderate"|"high"}],"water":null|{"liters":0.5},"unrecognizedFragments":[]}',
+    '{"intent":"log_entries"|"create_report_draft"|"advice"|"unknown","confidence":0.9,"reply":null|"текст ответа","foods":[{"catalogKey":null|"ключ","rawName":"Название блюда","grams":200,"slot":"breakfast"|"lunch"|"dinner"|"snack","quantityHint":null,"estimatedPer100g":{"kcal":140,"protein":6,"fat":4,"carbs":20}}],"workouts":[{"category":"running"|"strength"|"walking"|"cycling"|"swimming"|"mobility"|"cardio"|"other","rawTitle":"Название","durationMin":30,"distanceKm":null,"intensity":"low"|"moderate"|"high"}],"water":null|{"liters":0.5},"unrecognizedFragments":[]}',
     'Правила:',
-    '1. Для любых обычных, домашних или составных блюд (например «400г йогурта с мюсли», «хачапури по-аджарски 250г», «борщ») сохраняй понятное название в rawName и точный вес в grams.',
-    '2. Если блюдо точно совпадает с ключом из справочника — укажи catalogKey. Если это кастомное или составное блюдо, которого нет в справочнике — поставь catalogKey: null и ОБЯЗАТЕЛЬНО заполни справочные значения на 100 г в estimatedPer100g (kcal, protein, fat, carbs). Итоговые калории порции система рассчитает сама.',
+    '1. Если пользователь сообщает, что съел/выпил/потренировался — ставь intent="log_entries", заполняй foods/workouts/water, а reply оставь null. Сохраняй понятное название в rawName и вес в grams. Если блюда нет в справочнике — catalogKey: null и обязательно заполни estimatedPer100g (kcal, protein, fat, carbs).',
+    '2. Если пользователь просит совет или задаёт вопрос (например: «что можно поесть на ужин?», «как добрать белок?», «какую тренировку сделать?») — ставь intent="advice", foods=[], workouts=[], и ОБЯЗАТЕЛЬНО напиши полезный, живой и конкретный ответ на русском в поле reply: предложи 2–3 конкретных варианта блюд (с примерными граммовками и КБЖУ) или тренировок, точно вписывающихся в оставшиеся калории/БЖУ и строго соблюдающих ограничения пользователя. Не повторяй уже съеденные сегодня блюда без причины.',
     '3. Никогда не путай еду с тренировкой (например «йогурт» — это еда, а не йога).',
+    ...ctxLines,
     catalogHints.length > 0 ? `Справочник ключей: ${catalogHints.slice(0, 60).join(', ')}.` : '',
-    restrictions.length > 0 ? `Ограничения пользователя: ${restrictions.join(', ')}.` : '',
+    restrictions.length > 0 ? `Строгие ограничения пользователя (ОБЯЗАТЕЛЬНО соблюдай): ${restrictions.join(', ')}.` : '',
   ]
     .filter(Boolean)
     .join('\n');
@@ -312,12 +337,12 @@ async function callGoogleGemini({ apiKey, baseUrl, model, systemPrompt, userText
           systemInstruction: { parts: [{ text: systemPrompt }] },
           contents: [{ role: 'user', parts: [{ text: userText }] }],
           generationConfig: {
-            temperature: 0.1,
-            maxOutputTokens: 700,
+            temperature: 0.25,
+            maxOutputTokens: 1000,
             responseMimeType: 'application/json',
           },
         },
-        9000,
+        14000,
       );
 
       if (!resp.ok) {
@@ -395,7 +420,12 @@ async function callOpenAiCompatible({ apiKey, baseUrl, model, systemPrompt, user
   return { ok: false, reason: lastReason };
 }
 
-export async function parseWithServerLlm({ text, catalogHints = [], restrictions = [] }) {
+export async function parseWithServerLlm({
+  text,
+  catalogHints = [],
+  restrictions = [],
+  dailyContext = null,
+}) {
   const apiKey = process.env.LLM_API_KEY?.trim();
   const baseUrl = (process.env.LLM_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, '');
   const model = process.env.LLM_MODEL || 'gpt-4o-mini';
@@ -405,7 +435,7 @@ export async function parseWithServerLlm({ text, catalogHints = [], restrictions
   }
 
   const trimmedText = text.slice(0, 450);
-  const systemPrompt = buildSystemPrompt({ catalogHints, restrictions });
+  const systemPrompt = buildSystemPrompt({ catalogHints, restrictions, dailyContext });
 
   try {
     const res = isGoogleKeyOrUrl(apiKey, baseUrl)

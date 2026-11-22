@@ -340,6 +340,7 @@ export function createApiServer() {
           text,
           catalogHints: Array.isArray(body.catalogHints) ? body.catalogHints : [],
           restrictions: Array.isArray(body.restrictions) ? body.restrictions : [],
+          dailyContext: body.dailyContext && typeof body.dailyContext === 'object' ? body.dailyContext : null,
         });
 
         if (llmRes.ok) {
@@ -377,7 +378,7 @@ if (isMain) {
   const server = createApiServer();
   server.listen(PORT, HOST, () => {
     console.log(
-      `[FastFitnessAssistent] Listening on http://${HOST}:${PORT} | DB: ${DB_PATH} | LLM: ${
+      `[FastFitnessAssistant] Listening on http://${HOST}:${PORT} | DB: ${DB_PATH} | LLM: ${
         isLlmConfigured() ? `${process.env.LLM_MODEL || 'gpt-4o-mini'} (${DAILY_USER_LIMIT}/day)` : 'built-in parser'
       }`,
     );

@@ -58,6 +58,7 @@ export const INITIAL_UNITS: UnitPreferences = {
 };
 
 export const INITIAL_UI_PREFS: UIPreferences = {
+  theme: 'dark',
   scale: 1,
   assistantWidth: 400,
   assistantOpenDesktop: true,
@@ -66,42 +67,14 @@ export const INITIAL_UI_PREFS: UIPreferences = {
   onboardingDismissed: false,
 };
 
-export const INITIAL_CUSTOM_FOODS: CustomFoodItem[] = [
-  {
-    id: 'cf-1',
-    key: 'custom_protein_bowl',
-    name: 'Боул с курицей и авокадо',
-    aliases: ['боул с курицей', 'фитнес боул', 'боул'],
-    defaultGrams: 320,
-    kcalPer100g: 148,
-    proteinPer100g: 15.2,
-    fatPer100g: 6.4,
-    carbsPer100g: 8.5,
-    tags: ['meat'],
-    isFavorite: true,
-  },
-  {
-    id: 'cf-2',
-    key: 'custom_home_syrniki',
-    name: 'Домашние сырники без сахара',
-    aliases: ['домашние сырники', 'пп сырники'],
-    defaultGrams: 180,
-    kcalPer100g: 172,
-    proteinPer100g: 16.5,
-    fatPer100g: 5.5,
-    carbsPer100g: 13.8,
-    tags: ['lactose', 'dairy', 'eggs'],
-    isFavorite: true,
-  },
-];
+export const INITIAL_CUSTOM_FOODS: CustomFoodItem[] = [];
 
 export function createEmptyTodayReport(weightKg?: number): DailyReport {
   const today = getTodayISO();
   return {
     id: `rep-${today}`,
     date: today,
-    title: 'Дневник дня — Сегодня',
-    status: 'verified',
+    title: 'Сегодня',
     summary: '',
     waterLiters: 0,
     bodyWeightKg: weightKg,
@@ -117,15 +90,12 @@ export function createWelcomeMessages(): ChatMessage[] {
     {
       id: 'msg-welcome',
       role: 'assistant',
-      text: 'Привет! Я помогу вести дневник питания и тренировок без рутины. Просто напишите, что вы съели или как потренировались — например: «Завтрак: 200 г овсянки с бананом и пробежка 3 км».',
+      text: 'Напишите, что вы съели или как потренировались — например: «Завтрак: 200 г овсянки с бананом и пробежка 3 км».',
       timestamp: nowTime,
     },
   ];
 }
 
-/**
- * Optional sample data a visitor can load in 1 click to explore charts & reports.
- */
 export function createSampleReports(): DailyReport[] {
   const today = getTodayISO();
   const d1 = getOffsetISO(1);
@@ -136,9 +106,8 @@ export function createSampleReports(): DailyReport[] {
     {
       id: `rep-${today}`,
       date: today,
-      title: 'Дневник дня — Сегодня',
-      status: 'partial_ai',
-      summary: 'Ровный баланс калорий и макронутриентов, утренняя пробежка и силовая тренировка.',
+      title: 'Сегодня',
+      summary: 'Ровный баланс калорий и макронутриентов, утренняя пробежка.',
       waterLiters: 1.8,
       bodyWeightKg: 72.0,
       updatedAt: new Date().toISOString(),
@@ -181,7 +150,7 @@ export function createSampleReports(): DailyReport[] {
           protein: 21,
           fat: 19,
           carbs: 28,
-          source: 'ai_edited',
+          source: 'manual',
           tags: ['lactose', 'dairy', 'nuts'],
           time: '19:15',
         },
@@ -204,8 +173,7 @@ export function createSampleReports(): DailyReport[] {
     {
       id: `rep-${d1}`,
       date: d1,
-      title: 'Сводка дня — Вчера',
-      status: 'draft_ai',
+      title: 'Вчера',
       summary: 'Хороший белковый рацион и вечерняя ходьба.',
       waterLiters: 2.1,
       bodyWeightKg: 72.2,
@@ -214,15 +182,15 @@ export function createSampleReports(): DailyReport[] {
         {
           id: 'm-s1-1',
           slot: 'breakfast',
-          title: 'Домашние сырники без сахара',
-          details: '180 г + ягоды',
-          grams: 180,
-          calories: 340,
-          protein: 30,
-          fat: 10,
-          carbs: 32,
-          source: 'ai',
-          tags: ['lactose', 'dairy', 'eggs'],
+          title: 'Овсяная каша с ягодами',
+          details: '200 г + ягоды 100 г',
+          grams: 300,
+          calories: 255,
+          protein: 8,
+          fat: 5,
+          carbs: 46,
+          source: 'manual',
+          tags: ['gluten'],
           time: '09:00',
         },
         {
@@ -271,8 +239,7 @@ export function createSampleReports(): DailyReport[] {
     {
       id: `rep-${d2}`,
       date: d2,
-      title: 'Тренировочный день — Плавание',
-      status: 'verified',
+      title: 'Плавание',
       summary: '45 минут в бассейне и точное попадание в дневную норму.',
       waterLiters: 2.5,
       bodyWeightKg: 72.4,
@@ -295,13 +262,13 @@ export function createSampleReports(): DailyReport[] {
         {
           id: 'm-s2-2',
           slot: 'lunch',
-          title: 'Боул с курицей и авокадо',
-          details: '320 г + рис 150 г',
-          grams: 470,
-          calories: 670,
-          protein: 53,
-          fat: 21,
-          carbs: 70,
+          title: 'Куриная грудка с рисом и авокадо',
+          details: 'Грудка 180 г, рис 160 г, авокадо 80 г',
+          grams: 420,
+          calories: 635,
+          protein: 62,
+          fat: 19,
+          carbs: 52,
           source: 'ai',
           tags: ['meat'],
           time: '13:40',
@@ -338,9 +305,8 @@ export function createSampleReports(): DailyReport[] {
     {
       id: `rep-${d3}`,
       date: d3,
-      title: 'День восстановления — Растяжка',
-      status: 'verified',
-      summary: 'Спокойный день без жёстких ограничений, вечерняя мобильность.',
+      title: 'Восстановление',
+      summary: 'Спокойный день и вечерняя растяжка.',
       waterLiters: 2.2,
       bodyWeightKg: 72.5,
       updatedAt: new Date(Date.now() - 3 * 86400000).toISOString(),

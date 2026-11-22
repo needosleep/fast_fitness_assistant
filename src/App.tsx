@@ -4,25 +4,31 @@ import {
   Download,
   FileClock,
   GripVertical,
-  PanelRightOpen,
+  Moon,
   Settings,
   Sparkles,
-  UserCircle2,
-  Zap,
+  Sun,
+  User,
 } from 'lucide-react';
+import { AmbientBackground } from './components/AmbientBackground';
 import { AssistantPanel } from './components/AssistantPanel';
+import { BrandLogo } from './components/BrandLogo';
 import { ExportView } from './components/ExportView';
 import { HistoryView } from './components/HistoryView';
+import { LandingPage } from './components/LandingPage';
 import { SettingsView } from './components/SettingsView';
 import { TodayView } from './components/TodayView';
 import type { NavigationTab } from './domain/types';
 import { AppStateProvider, useAppState } from './state/AppStateContext';
 
-const NAV_ITEMS: { id: NavigationTab; label: string; shortLabel: string; icon: React.ComponentType<{ className?: string }> }[] = [
-  { id: 'today', label: 'Сегодня', shortLabel: 'Сегодня', icon: CalendarDays },
-  { id: 'history', label: 'История и отчёты', shortLabel: 'История', icon: FileClock },
-  { id: 'export', label: 'Экспорт', shortLabel: 'Экспорт', icon: Download },
-  { id: 'settings', label: 'Настройки', shortLabel: 'Настройки', icon: Settings },
+const PRIMARY_NAV: {
+  id: Exclude<NavigationTab, 'settings'>;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}[] = [
+  { id: 'today', label: 'Сегодня', icon: CalendarDays },
+  { id: 'history', label: 'История', icon: FileClock },
+  { id: 'export', label: 'Экспорт', icon: Download },
 ];
 
 const AppShell: React.FC = () => {
@@ -31,10 +37,11 @@ const AppShell: React.FC = () => {
     setActiveTab,
     uiPrefs,
     updateUIPrefs,
+    toggleTheme,
     mobileChatOpen,
     setMobileChatOpen,
     authUser,
-    syncStatus,
+    authLoading,
   } = useAppState();
 
   const [isDragging, setIsDragging] = useState(false);
@@ -77,6 +84,29 @@ const AppShell: React.FC = () => {
     setIsDragging(true);
   };
 
+  const handleToggleChat = () => {
+    if (window.innerWidth < 1024) {
+      setMobileChatOpen(!mobileChatOpen);
+    } else {
+      updateUIPrefs({ assistantOpenDesktop: !uiPrefs.assistantOpenDesktop });
+    }
+  };
+
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-canvas text-ink flex flex-col items-center justify-center">
+        <AmbientBackground variant="landing" />
+        <div className="relative z-10 animate-pulse-soft">
+          <BrandLogo size="lg" />
+        </div>
+      </div>
+    );
+  }
+
+  if (!authUser) {
+    return <LandingPage />;
+  }
+
   const renderView = () => {
     switch (activeTab) {
       case 'today':
@@ -91,134 +121,134 @@ const AppShell: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#0B0D0F] text-zinc-100">
-      {/* Top Navigation Bar */}
-      <header className="no-print sticky top-0 z-30 h-14 border-b border-[#1E232B] bg-[#0B0D0F]/95 backdrop-blur-md px-4 lg:px-6 flex items-center justify-between gap-4">
-        {/* Brand */}
-        <div className="flex items-center gap-2.5 shrink-0">
-          <div className="flex items-center justify-center w-8 h-8 rounded-xl bg-[#B8F935] text-[#0B0D0F] shadow-[0_0_20px_rgba(184,249,53,0.2)]">
-            <Zap className="w-4 h-4 fill-current" />
-          </div>
-          <div className="leading-tight">
-            <div className="text-sm font-bold tracking-wider uppercase text-zinc-100">
-              FAST<span className="text-[#B8F935]">FITNESS</span>
-            </div>
-            <div className="hidden sm:block text-[10px] text-zinc-500 tracking-wide">
-              FastFitnessAssistent · без рекламы
-            </div>
-          </div>
-        </div>
+    <div className="min-h-screen flex flex-col bg-canvas text-ink relative">
+      <AmbientBackground variant="app" />
 
-        {/* Desktop Nav */}
-        <nav className="hidden md:flex items-center gap-1 rounded-xl bg-[#121519] border border-[#20252E] p-1">
-          {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+      {/* Clean, balanced Top Header */}
+      <header
+        className="no-print sticky top-0 z-30 h-16 border-b border-line backdrop-blur-md px-4 lg:px-6 flex items-center justify-between gap-3"
+        style={{ backgroundColor: 'var(--ff-header)' }}
+      >
+        {/* Left: Brand */}
+        <button
+          type="button"
+          onClick={() => setActiveTab('today')}
+          className="cursor-pointer focus:outline-none shrink-0"
+        >
+          <BrandLogo size="sm" />
+        </button>
+
+        {/* Center: Clean 3-section pill (Desktop) */}
+        <nav className="hidden md:flex items-center gap-1 rounded-xl bg-card-inner border border-line p-1">
+          {PRIMARY_NAV.map(({ id, label, icon: Icon }) => {
             const active = activeTab === id;
             return (
               <button
                 key={id}
                 type="button"
                 onClick={() => setActiveTab(id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                className={`inline-flex items-center gap-2 h-8 px-3.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
                   active
-                    ? 'bg-[#1D222B] text-[#B8F935]'
-                    : 'text-zinc-400 hover:text-zinc-100'
+                    ? 'bg-card-elevated text-accent-text shadow-xs'
+                    : 'text-ink-muted hover:text-ink'
                 }`}
               >
-                <Icon className="w-3.5 h-3.5" />
+                <Icon className="w-4 h-4 shrink-0" />
                 <span>{label}</span>
               </button>
             );
           })}
         </nav>
 
-        {/* Right Controls */}
-        <div className="flex items-center gap-2">
-          {/* Clean Account Button */}
+        {/* Right: Prominent AI-chat + Theme + User & Settings Icon */}
+        <div className="flex items-center gap-2 shrink-0">
+          {/* Prominent AI-chat button */}
           <button
             type="button"
-            onClick={() => setActiveTab('settings')}
-            className="hidden sm:inline-flex items-center gap-1.5 rounded-xl bg-[#121519] border border-[#22272F] px-2.5 py-1.5 text-xs text-zinc-300 hover:border-zinc-500 transition-colors cursor-pointer"
-          >
-            <UserCircle2 className="w-3.5 h-3.5 text-[#B8F935]" />
-            <span className="max-w-[110px] truncate">
-              {authUser ? authUser.name : 'Войти'}
-            </span>
-            {authUser && syncStatus === 'synced' && (
-              <span className="w-1.5 h-1.5 rounded-full bg-[#B8F935]" />
-            )}
-          </button>
-
-          {/* Desktop Split-View Toggle */}
-          <button
-            type="button"
-            onClick={() =>
-              updateUIPrefs({ assistantOpenDesktop: !uiPrefs.assistantOpenDesktop })
-            }
-            className={`hidden lg:inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium border transition-colors cursor-pointer ${
+            onClick={handleToggleChat}
+            className={`inline-flex items-center gap-2 h-9 px-3.5 rounded-xl text-xs font-bold transition-all active:scale-95 cursor-pointer ${
               uiPrefs.assistantOpenDesktop
-                ? 'bg-[#B8F935]/12 border-[#B8F935]/40 text-[#B8F935]'
-                : 'bg-[#15191F] border-[#262C36] text-zinc-300 hover:border-[#B8F935]/50'
+                ? 'bg-accent text-accent-ink shadow-[0_4px_18px_rgba(184,249,53,0.28)] hover:bg-accent-hover'
+                : 'bg-accent text-accent-ink shadow-[0_6px_22px_rgba(184,249,53,0.34)] hover:bg-accent-hover'
             }`}
           >
-            {uiPrefs.assistantOpenDesktop ? (
-              <>
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>Ассистент открыт</span>
-              </>
+            <Sparkles className="w-4 h-4 shrink-0" />
+            <span>AI-чат</span>
+          </button>
+
+          {/* Theme icon */}
+          <button
+            type="button"
+            onClick={toggleTheme}
+            className="w-9 h-9 flex items-center justify-center rounded-xl bg-card-inner border border-line text-ink-muted hover:text-ink hover:border-line-strong transition-colors cursor-pointer"
+            title={uiPrefs.theme === 'dark' ? 'Светлая тема' : 'Тёмная тема'}
+            aria-label="Переключить тему"
+          >
+            {uiPrefs.theme === 'dark' ? (
+              <Sun className="w-4 h-4 text-amber-300" />
             ) : (
-              <>
-                <PanelRightOpen className="w-3.5 h-3.5 text-[#B8F935]" />
-                <span>Открыть ассистента</span>
-              </>
+              <Moon className="w-4 h-4 text-slate-700" />
             )}
           </button>
 
-          {/* Mobile quick open button in header too */}
-          <button
-            type="button"
-            onClick={() => setMobileChatOpen(true)}
-            className="lg:hidden inline-flex items-center gap-1.5 rounded-xl bg-[#B8F935] text-[#0B0D0F] px-3 py-1.5 text-xs font-semibold cursor-pointer"
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>AI Чат</span>
-          </button>
+          {/* User name + Settings icon right beside it */}
+          <div className="flex items-center rounded-xl bg-card-inner border border-line p-0.5">
+            <button
+              type="button"
+              onClick={() => setActiveTab('settings')}
+              className="hidden sm:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium text-ink-secondary hover:text-ink transition-colors cursor-pointer"
+            >
+              <User className="w-4 h-4 text-accent-text shrink-0" />
+              <span className="max-w-[96px] truncate">{authUser.name}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('settings')}
+              className={`w-8 h-8 flex items-center justify-center rounded-lg transition-colors cursor-pointer ${
+                activeTab === 'settings'
+                  ? 'bg-card-elevated text-accent-text'
+                  : 'text-ink-muted hover:text-ink hover:bg-card-elevated'
+              }`}
+              title="Настройки"
+              aria-label="Настройки"
+            >
+              <Settings className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       </header>
 
       {/* Main Split Workspace */}
-      <div className="flex-1 flex min-h-0 relative">
-        {/* Main Content Pane */}
-        <main className="flex-1 min-w-0 overflow-y-auto px-4 sm:px-6 py-5 pb-24 lg:pb-8">
-          <div className="max-w-4xl mx-auto">{renderView()}</div>
+      <div className="relative z-10 flex-1 flex min-h-0">
+        <main className="flex-1 min-w-0 overflow-y-auto px-4 sm:px-6 py-5 pb-24 md:pb-8">
+          <div key={activeTab} className="max-w-4xl mx-auto animate-fade-up">
+            {renderView()}
+          </div>
         </main>
 
-        {/* Desktop Resizable Split-View Assistant */}
+        {/* Desktop Resizable Split-View Chat */}
         {uiPrefs.assistantOpenDesktop && (
-          <div className="no-print hidden lg:flex shrink-0 h-[calc(100vh-3.5rem)] sticky top-14">
-            {/* Drag Resize Handle */}
+          <div className="no-print hidden lg:flex shrink-0 h-[calc(100vh-4rem)] sticky top-16">
             <div
               onPointerDown={startResize}
               role="separator"
               aria-orientation="vertical"
-              aria-label="Изменить ширину панели ассистента"
+              aria-label="Изменить ширину чата"
               title="Потяните, чтобы изменить ширину чата"
-              className={`w-2.5 flex items-center justify-center cursor-col-resize select-none transition-colors group border-l border-[#1E232B] ${
-                isDragging ? 'bg-[#B8F935]/20' : 'bg-[#0E1013] hover:bg-[#191E24]'
+              className={`w-2.5 flex items-center justify-center cursor-col-resize select-none transition-colors group border-l border-line ${
+                isDragging ? 'bg-accent-soft' : 'bg-canvas/70 hover:bg-card-elevated'
               }`}
             >
               <GripVertical
                 className={`w-3.5 h-3.5 transition-colors ${
-                  isDragging
-                    ? 'text-[#B8F935]'
-                    : 'text-zinc-600 group-hover:text-[#B8F935]'
+                  isDragging ? 'text-accent-text' : 'text-ink-faint group-hover:text-accent-text'
                 }`}
               />
             </div>
 
-            {/* Resizable Chat Panel */}
             <aside
               style={{ width: `${uiPrefs.assistantWidth}px` }}
-              className="h-full shrink-0 border-l border-[#22272F]"
+              className="h-full shrink-0 border-l border-line"
             >
               <AssistantPanel mode="desktop" />
             </aside>
@@ -226,36 +256,21 @@ const AppShell: React.FC = () => {
         )}
       </div>
 
-      {/* Mobile Floating Chat Trigger (only when sheet is closed) */}
-      {!mobileChatOpen && (
-        <button
-          type="button"
-          onClick={() => setMobileChatOpen(true)}
-          className="no-print lg:hidden fixed right-4 bottom-20 z-30 flex items-center gap-2 rounded-full bg-[#B8F935] text-[#0B0D0F] px-4 py-3 text-xs font-bold shadow-[0_8px_30px_rgba(184,249,53,0.3)] active:scale-95 transition-transform cursor-pointer"
-        >
-          <Sparkles className="w-4 h-4" />
-          <span>ИИ-ассистент</span>
-        </button>
-      )}
-
-      {/* Mobile Bottom Sheet / Fullscreen Chat Drawer */}
+      {/* Mobile Bottom Sheet / Fullscreen Chat Drawer (opened from header AI-чат button; no floating button) */}
       {mobileChatOpen && (
         <div className="no-print lg:hidden fixed inset-0 z-50 flex flex-col justify-end">
-          {/* Backdrop */}
           <div
             onClick={() => setMobileChatOpen(false)}
-            className="absolute inset-0 bg-black/70 backdrop-blur-xs"
+            className="absolute inset-0 bg-black/60 backdrop-blur-xs"
           />
           <div
-            className={`relative z-10 w-full bg-[#111418] border-t border-[#2A313C] overflow-hidden shadow-2xl transition-all ${
-              mobileFullscreen
-                ? 'h-[100dvh] rounded-none'
-                : 'h-[82dvh] rounded-t-3xl'
+            className={`relative z-10 w-full bg-card-solid border-t border-line overflow-hidden shadow-2xl transition-all ${
+              mobileFullscreen ? 'h-[100dvh] rounded-none' : 'h-[82dvh] rounded-t-3xl'
             }`}
           >
             {!mobileFullscreen && (
-              <div className="flex justify-center pt-2 pb-1 bg-[#111418]">
-                <div className="w-10 h-1 rounded-full bg-zinc-700" />
+              <div className="flex justify-center pt-2 pb-1 bg-card-solid">
+                <div className="w-10 h-1 rounded-full bg-line-strong" />
               </div>
             )}
             <div className={mobileFullscreen ? 'h-full' : 'h-[calc(100%-16px)]'}>
@@ -270,9 +285,12 @@ const AppShell: React.FC = () => {
         </div>
       )}
 
-      {/* Mobile Bottom Navigation Bar */}
-      <nav className="no-print md:hidden fixed bottom-0 inset-x-0 z-30 h-16 bg-[#0E1115]/95 backdrop-blur-md border-t border-[#1E232B] grid grid-cols-4 px-2">
-        {NAV_ITEMS.map(({ id, shortLabel, icon: Icon }) => {
+      {/* Mobile Bottom Navigation (3 clean primary sections) */}
+      <nav
+        className="no-print md:hidden fixed bottom-0 inset-x-0 z-30 h-16 backdrop-blur-md border-t border-line grid grid-cols-3 px-2"
+        style={{ backgroundColor: 'var(--ff-header)' }}
+      >
+        {PRIMARY_NAV.map(({ id, label, icon: Icon }) => {
           const active = activeTab === id;
           return (
             <button
@@ -280,11 +298,11 @@ const AppShell: React.FC = () => {
               type="button"
               onClick={() => setActiveTab(id)}
               className={`flex flex-col items-center justify-center gap-1 text-[11px] font-medium transition-colors cursor-pointer ${
-                active ? 'text-[#B8F935]' : 'text-zinc-500 hover:text-zinc-200'
+                active ? 'text-accent-text' : 'text-ink-faint hover:text-ink'
               }`}
             >
               <Icon className="w-4 h-4" />
-              <span>{shortLabel}</span>
+              <span>{label}</span>
             </button>
           );
         })}

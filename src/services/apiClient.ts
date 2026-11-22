@@ -2,6 +2,7 @@ import type {
   AiQuotaInfo,
   AssistantParseOutput,
   AuthUser,
+  DailyContextSnapshot,
 } from '../domain/types';
 
 const TOKEN_STORAGE_KEY = 'fastfitness_auth_token_v1';
@@ -106,6 +107,7 @@ export async function apiParseWithServer(payload: {
   text: string;
   catalogHints: string[];
   restrictions: string[];
+  dailyContext?: DailyContextSnapshot;
 }) {
   return apiFetch<{
     usedLlm: boolean;

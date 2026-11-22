@@ -3,6 +3,7 @@ import type {
   AiQuotaInfo,
   AssistantParseOutput,
   CustomFoodItem,
+  DailyContextSnapshot,
   MealSlot,
   ParsedFoodEntity,
   ParsedWorkoutEntity,
@@ -290,6 +291,7 @@ export async function parseWithBestAvailableParser(params: {
   text: string;
   customFoods: CustomFoodItem[];
   restrictions: string[];
+  dailyContext?: DailyContextSnapshot;
 }): Promise<ResolvedParseResult> {
   const catalogHints = [
     ...params.customFoods.map((cf) => `${cf.key} (${cf.name})`),
@@ -300,6 +302,7 @@ export async function parseWithBestAvailableParser(params: {
     text: params.text,
     catalogHints,
     restrictions: params.restrictions,
+    dailyContext: params.dailyContext,
   });
 
   if (remote.status === 429) {
