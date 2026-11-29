@@ -123,6 +123,7 @@ export interface DailyReport {
   bodyWeightKg?: number;
   meals: MealEntry[];
   workouts: WorkoutEntry[];
+  chatMessages?: ChatMessage[];
   updatedAt: string;
 }
 
@@ -153,6 +154,14 @@ export interface DailyTotals {
   carbsProgressPct: number;
   waterProgressPct: number;
   remainingCalories: number;
+  /** PRO: Daily calorie target adjusted for logged workouts (target + burned) */
+  adjustedTargetCalories: number;
+  /** PRO: Remaining calories accounting for workouts (target + burned - eaten) */
+  adjustedRemainingCalories: number;
+  /** PRO: Net balance vs target (netCalories - target) */
+  netBalanceVsTarget: number;
+  /** PRO: Progress percentage against workout-adjusted daily target */
+  adjustedProgressPct: number;
 }
 
 export type ValidationSeverity = 'info' | 'warning' | 'error';
@@ -259,13 +268,19 @@ export interface AuthUser {
   id: string;
   email: string;
   name: string;
+  emailVerified?: boolean;
+  isPro?: boolean;
+  proActivatedAt?: string | null;
 }
 
 export type SyncStatus = 'guest' | 'synced' | 'syncing' | 'offline';
 
 export interface AiQuotaInfo {
-  limit: number;
+  limit: number | null;
   used: number;
-  remaining: number;
+  remaining: number | null;
+  isUnlimited?: boolean;
+  isPro?: boolean;
   llmEnabled: boolean;
+  dayIso?: string;
 }

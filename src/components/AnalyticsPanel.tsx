@@ -1,7 +1,8 @@
 import React, { useMemo } from 'react';
-import { BarChart3, Scale, TrendingDown } from 'lucide-react';
+import { BarChart3, Crown, Flame, Grid3X3, Lock, Scale, TrendingDown } from 'lucide-react';
 import { calculateDailyTotals, formatEnergy, formatWeight } from '../engine/calculations';
 import { useAppState } from '../state/AppStateContext';
+import { RegularityHeatmap } from './RegularityHeatmap';
 
 function shortDayLabel(iso: string): string {
   const parts = iso.split('-');
@@ -10,7 +11,7 @@ function shortDayLabel(iso: string): string {
 }
 
 export const AnalyticsPanel: React.FC = () => {
-  const { reports, targets, profile, units } = useAppState();
+  const { reports, targets, profile, units, isPro, setProModalOpen } = useAppState();
 
   const weeklySeries = useMemo(() => {
     const sorted = [...reports]
@@ -38,6 +39,11 @@ export const AnalyticsPanel: React.FC = () => {
   const weeklySummary = useMemo(() => {
     const n = Math.max(1, weeklySeries.length);
     const avgKcal = Math.round(weeklySeries.reduce((s, d) => s + d.caloriesIn, 0) / n);
+    const avgBurned = Math.round(weeklySeries.reduce((s, d) => s + d.caloriesBurned, 0) / n);
+    const avgNet = Math.round(weeklySeries.reduce((s, d) => s + d.netCalories, 0) / n);
+    const totalIn = weeklySeries.reduce((s, d) => s + d.caloriesIn, 0);
+    const totalBurned = weeklySeries.reduce((s, d) => s + d.caloriesBurned, 0);
+    const totalNet = weeklySeries.reduce((s, d) => s + d.netCalories, 0);
     const avgProtein = Math.round(weeklySeries.reduce((s, d) => s + d.protein, 0) / n);
     const totalMinutes = weeklySeries.reduce((s, d) => s + d.workoutMinutes, 0);
     const weights = weeklySeries
@@ -46,7 +52,18 @@ export const AnalyticsPanel: React.FC = () => {
     const weightDelta =
       weights.length >= 2 ? Number((weights[weights.length - 1] - weights[0]).toFixed(1)) : 0;
 
-    return { avgKcal, avgProtein, totalMinutes, weights, weightDelta };
+    return {
+      avgKcal,
+      avgBurned,
+      avgNet,
+      totalIn,
+      totalBurned,
+      totalNet,
+      avgProtein,
+      totalMinutes,
+      weights,
+      weightDelta,
+    };
   }, [weeklySeries]);
 
   const maxKcal = Math.max(
@@ -108,6 +125,91 @@ export const AnalyticsPanel: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* PRO: GitHub-style Regularity Heatmap & Workout-Adjusted Weekly Balance */}
+      <section className="ff-card rounded-2xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Grid3X3 className="w-4 h-4 text-accent-text" />
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-ink">
+              Тепловая карта регулярности
+            </h2>
+            <span className="inline-flex items-center gap-1 rounded-full bg-accent-soft border border-accent-border px-2 py-0.5 text-[10px] font-semibold text-accent-text">
+              <Crown className="w-2.5 h-2.5 text-amber-400" />
+              PRO
+            </span>
+          </div>
+
+          {!isPro && (
+            <button
+              type="button"
+              onClick={() => setProModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-card-inner border border-line px-3 py-1.5 text-xs font-semibold text-accent-text hover:border-accent-border transition-colors cursor-pointer"
+            >
+              <Lock className="w-3 h-3" />
+              <span>Открыть в PRO · 499 ₽</span>
+            </button>
+          )}
+        </div>
+
+        <div className={isPro ? '' : 'opacity-65 pointer-events-none select-none'}>
+          <RegularityHeatmap
+            reports={reports}
+            targets={targets}
+            units={units}
+            weeks={18}
+            previewMode={!isPro}
+          />
+        </div>
+      </section>
+
+      {isPro && (
+        <section className="ff-card rounded-2xl p-5 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Flame className="w-4 h-4 text-orange-500" />
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-ink">
+                Общий баланс калорий с учётом тренировок ({weeklySeries.length} дн.)
+              </h2>
+            </div>
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-accent-text">
+              <Crown className="w-3 h-3 text-amber-400" />
+              PRO
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 tabular-nums">
+            <div className="rounded-xl bg-card-inner border border-line p-3.5">
+              <div className="text-[11px] text-ink-muted">Потреблено всего</div>
+              <div className="mt-1 text-base font-semibold text-ink">
+                +{formatEnergy(weeklySummary.totalIn, units)}
+              </div>
+              <div className="text-[11px] text-ink-faint mt-0.5">
+                В среднем {formatEnergy(weeklySummary.avgKcal, units)}/день
+              </div>
+            </div>
+            <div className="rounded-xl bg-card-inner border border-line p-3.5">
+              <div className="text-[11px] text-ink-muted">Сожжено тренировками</div>
+              <div className="mt-1 text-base font-semibold text-orange-500">
+                −{formatEnergy(weeklySummary.totalBurned, units)}
+              </div>
+              <div className="text-[11px] text-ink-faint mt-0.5">
+                В среднем −{formatEnergy(weeklySummary.avgBurned, units)}/день
+              </div>
+            </div>
+            <div className="rounded-xl bg-card-inner border border-accent-border/60 p-3.5">
+              <div className="text-[11px] text-ink-muted">Чистое потребление (нетто)</div>
+              <div className="mt-1 text-base font-semibold text-accent-text">
+                {formatEnergy(weeklySummary.totalNet, units)}
+              </div>
+              <div className="text-[11px] text-ink-faint mt-0.5">
+                В среднем {formatEnergy(weeklySummary.avgNet, units)}/день (цель:{' '}
+                {formatEnergy(targets.calories, units)})
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <section className="ff-card rounded-2xl p-5 space-y-3">

@@ -16,6 +16,7 @@ import {
 import type { ActivityLevel, Gender, GoalType } from '../domain/types';
 import { formatEnergy } from '../engine/calculations';
 import { useAppState } from '../state/AppStateContext';
+import { NumericInput } from './NumericInput';
 
 type SettingsSection = 'profile' | 'restrictions' | 'recipes' | 'interface';
 
@@ -135,7 +136,7 @@ export const SettingsView: React.FC = () => {
       </div>
 
       {/* Clean internal tabs to keep Settings light & uncluttered */}
-      <div className="flex flex-wrap gap-1.5 rounded-2xl bg-card-inner border border-line p-1.5">
+      <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5 rounded-2xl bg-card-inner border border-line p-1.5">
         {(
           [
             ['profile', 'Профиль', User],
@@ -148,14 +149,14 @@ export const SettingsView: React.FC = () => {
             key={id}
             type="button"
             onClick={() => setSection(id)}
-            className={`flex-1 min-w-[110px] inline-flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
+            className={`sm:flex-1 sm:min-w-[110px] inline-flex items-center justify-center gap-1.5 sm:gap-2 py-2 px-2.5 sm:px-3 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
               section === id
                 ? 'bg-card-elevated text-accent-text shadow-xs'
                 : 'text-ink-muted hover:text-ink'
             }`}
           >
             <Icon className="w-4 h-4 shrink-0" />
-            <span>{label}</span>
+            <span className="truncate">{label}</span>
           </button>
         ))}
       </div>
@@ -174,14 +175,13 @@ export const SettingsView: React.FC = () => {
             </label>
             <label className="text-xs text-ink-muted space-y-1">
               <span>Возраст</span>
-              <input
-                type="number"
-                min="14"
-                max="100"
+              <NumericInput
+                min={14}
+                max={100}
                 value={profile.age}
-                onChange={(e) =>
-                  updateProfile((p) => ({ ...p, age: Math.max(14, Number(e.target.value) || 20) }))
-                }
+                onCommit={(v) => {
+                  if (v !== undefined) updateProfile((p) => ({ ...p, age: v }));
+                }}
                 className="w-full rounded-xl bg-input border border-line px-3 py-2 text-sm text-ink tabular-nums"
               />
             </label>
@@ -198,51 +198,39 @@ export const SettingsView: React.FC = () => {
             </label>
             <label className="text-xs text-ink-muted space-y-1">
               <span>Рост (см)</span>
-              <input
-                type="number"
-                min="120"
-                max="230"
+              <NumericInput
+                min={120}
+                max={230}
                 value={profile.heightCm}
-                onChange={(e) =>
-                  updateProfile((p) => ({
-                    ...p,
-                    heightCm: Math.max(120, Number(e.target.value) || 170),
-                  }))
-                }
+                onCommit={(v) => {
+                  if (v !== undefined) updateProfile((p) => ({ ...p, heightCm: v }));
+                }}
                 className="w-full rounded-xl bg-input border border-line px-3 py-2 text-sm text-ink tabular-nums"
               />
             </label>
             <label className="text-xs text-ink-muted space-y-1">
               <span>Вес (кг)</span>
-              <input
-                type="number"
-                step="0.1"
-                min="35"
-                max="250"
+              <NumericInput
+                min={35}
+                max={250}
+                decimals={1}
                 value={profile.weightKg}
-                onChange={(e) =>
-                  updateProfile((p) => ({
-                    ...p,
-                    weightKg: Math.max(35, Number(e.target.value) || 70),
-                  }))
-                }
+                onCommit={(v) => {
+                  if (v !== undefined) updateProfile((p) => ({ ...p, weightKg: v }));
+                }}
                 className="w-full rounded-xl bg-input border border-line px-3 py-2 text-sm text-ink tabular-nums"
               />
             </label>
             <label className="text-xs text-ink-muted space-y-1">
               <span>Целевой вес (кг)</span>
-              <input
-                type="number"
-                step="0.1"
-                min="35"
-                max="250"
+              <NumericInput
+                min={35}
+                max={250}
+                decimals={1}
                 value={profile.targetWeightKg}
-                onChange={(e) =>
-                  updateProfile((p) => ({
-                    ...p,
-                    targetWeightKg: Math.max(35, Number(e.target.value) || 70),
-                  }))
-                }
+                onCommit={(v) => {
+                  if (v !== undefined) updateProfile((p) => ({ ...p, targetWeightKg: v }));
+                }}
                 className="w-full rounded-xl bg-input border border-line px-3 py-2 text-sm text-ink tabular-nums"
               />
             </label>
@@ -313,29 +301,32 @@ export const SettingsView: React.FC = () => {
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
               {(
                 [
-                  ['calories', 'Ккал', targets.calories],
-                  ['protein', 'Белки (г)', targets.protein],
-                  ['fat', 'Жиры (г)', targets.fat],
-                  ['carbs', 'Углев. (г)', targets.carbs],
-                  ['waterLiters', 'Вода (л)', targets.waterLiters],
+                  ['calories', 'Ккал', targets.calories, 1200, 6000, 0],
+                  ['protein', 'Белки (г)', targets.protein, 40, 400, 0],
+                  ['fat', 'Жиры (г)', targets.fat, 30, 250, 0],
+                  ['carbs', 'Углев. (г)', targets.carbs, 50, 800, 0],
+                  ['waterLiters', 'Вода (л)', targets.waterLiters, 1, 8, 1],
                 ] as const
-              ).map(([field, label, val]) => (
+              ).map(([field, label, val, minVal, maxVal, dec]) => (
                 <label key={field} className="text-[11px] text-ink-muted block">
                   {label}
-                  <input
-                    type="number"
-                    step={field === 'waterLiters' ? '0.1' : '1'}
+                  <NumericInput
+                    min={minVal}
+                    max={maxVal}
+                    decimals={dec}
                     disabled={profile.autoCalculateTargets}
                     value={val}
-                    onChange={(e) =>
-                      updateProfile((p) => ({
-                        ...p,
-                        customTargets: {
-                          ...p.customTargets,
-                          [field]: Number(e.target.value) || 0,
-                        },
-                      }))
-                    }
+                    onCommit={(v) => {
+                      if (v !== undefined) {
+                        updateProfile((p) => ({
+                          ...p,
+                          customTargets: {
+                            ...p.customTargets,
+                            [field]: v,
+                          },
+                        }));
+                      }
+                    }}
                     className="mt-1 w-full rounded-lg bg-input border border-line px-2.5 py-1.5 text-sm font-semibold text-ink tabular-nums disabled:opacity-55"
                   />
                 </label>

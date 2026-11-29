@@ -3,7 +3,6 @@ import { parseWithBestAvailableParser } from '../ai/parser';
 import {
   createDefaultProfile,
   createEmptyTodayReport,
-  createSampleReports,
   createWelcomeMessages,
   getTodayISO,
   INITIAL_CUSTOM_FOODS,
@@ -41,8 +40,13 @@ import {
   apiLoadState,
   apiLogin,
   apiLogout,
+  apiRedeemProPromo,
   apiRegister,
+  apiResendVerificationCode,
   apiSaveState,
+  apiStartProCheckout,
+  apiVerifyEmail,
+  apiVerifyProPayment,
   getStoredAuthToken,
   setStoredAuthToken,
 } from '../services/apiClient';
@@ -54,27 +58,52 @@ interface PersistedState {
   units: UnitPreferences;
   uiPrefs: UIPreferences;
   reports: DailyReport[];
-  messages: ChatMessage[];
+  /** Legacy field kept optional for seamless migration into per-day chatMessages */
+  messages?: ChatMessage[];
   customFoods: CustomFoodItem[];
 }
 
 function createCleanState(name?: string): PersistedState {
   const profile = createDefaultProfile(name);
-  const todayRep = createEmptyTodayReport(profile.weightKg);
+  const todayRep = createEmptyTodayReport(profile.weightKg, getTodayISO());
   return {
     profile,
     units: INITIAL_UNITS,
     uiPrefs: INITIAL_UI_PREFS,
     reports: [todayRep],
-    messages: createWelcomeMessages(),
     customFoods: INITIAL_CUSTOM_FOODS,
   };
 }
 
+function ensureTodayInReports(reports: DailyReport[], weightKg: number, todayISO: string): DailyReport[] {
+  const normalized: DailyReport[] = reports.map((r) => ({
+    ...r,
+    title: r.date !== todayISO && r.title === 'Сегодня' ? `День ${r.date}` : r.title,
+    chatMessages:
+      Array.isArray(r.chatMessages) && r.chatMessages.length > 0
+        ? r.chatMessages
+        : r.date === todayISO
+          ? createWelcomeMessages()
+          : [],
+  }));
+
+  if (!normalized.some((r) => r.date === todayISO)) {
+    normalized.unshift(createEmptyTodayReport(weightKg, todayISO));
+  }
+
+  return normalized.sort((a, b) => b.date.localeCompare(a.date));
+}
+
 function hydrateState(parsed: Partial<PersistedState> | null): PersistedState {
   const fresh = createCleanState();
+  const today = getTodayISO();
   if (!parsed) return fresh;
-  const reports =
+
+  const profile = parsed.profile ?? fresh.profile;
+  const legacyMessages =
+    Array.isArray(parsed.messages) && parsed.messages.length > 0 ? parsed.messages : null;
+
+  let reports: DailyReport[] =
     parsed.reports && parsed.reports.length > 0
       ? parsed.reports.map((r) => {
           const legacy = r as DailyReport & { aiNotes?: string };
@@ -91,19 +120,32 @@ function hydrateState(parsed: Partial<PersistedState> | null): PersistedState {
             bodyWeightKg: r.bodyWeightKg,
             meals: r.meals ?? [],
             workouts: r.workouts ?? [],
+            chatMessages: Array.isArray(r.chatMessages) ? r.chatMessages : undefined,
             updatedAt: r.updatedAt ?? new Date().toISOString(),
           };
         })
       : fresh.reports;
+
+  reports.sort((a, b) => b.date.localeCompare(a.date));
+
+  // One-time migration: attach legacy global chat messages to the latest existing day
+  const anyDayHasChat = reports.some((r) => r.chatMessages && r.chatMessages.length > 0);
+  if (legacyMessages && !anyDayHasChat && reports.length > 0) {
+    reports = reports.map((r, idx) => (idx === 0 ? { ...r, chatMessages: legacyMessages } : r));
+  }
+
+  // Always auto-create today's report in user's local timezone (with fresh chat if it's a brand-new day!)
+  reports = ensureTodayInReports(reports, profile.weightKg, today);
+
   const customFoods = (parsed.customFoods ?? fresh.customFoods).filter(
     (f) => f.key !== 'custom_home_syrniki' && !f.name.toLowerCase().includes('домашние сырники'),
   );
+
   return {
-    profile: parsed.profile ?? fresh.profile,
+    profile,
     units: parsed.units ?? fresh.units,
     uiPrefs: { ...fresh.uiPrefs, ...(parsed.uiPrefs ?? {}) },
     reports,
-    messages: parsed.messages && parsed.messages.length > 0 ? parsed.messages : fresh.messages,
     customFoods,
   };
 }
@@ -124,6 +166,22 @@ function uid(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
+interface RegisterResult {
+  ok: boolean;
+  requiresVerification?: boolean;
+  email?: string;
+  smtpConfigured?: boolean;
+  devCode?: string;
+  error?: string;
+}
+
+interface LoginResult {
+  ok: boolean;
+  needsVerification?: boolean;
+  email?: string;
+  error?: string;
+}
+
 interface AppContextValue {
   activeTab: NavigationTab;
   setActiveTab: (tab: NavigationTab) => void;
@@ -131,6 +189,11 @@ interface AppContextValue {
   setSelectedReportId: (id: string) => void;
   mobileChatOpen: boolean;
   setMobileChatOpen: (open: boolean) => void;
+  proModalOpen: boolean;
+  setProModalOpen: (open: boolean) => void;
+
+  todayISO: string;
+  isPro: boolean;
 
   profile: UserProfile;
   updateProfile: (updater: (prev: UserProfile) => UserProfile) => void;
@@ -144,6 +207,7 @@ interface AppContextValue {
   reports: DailyReport[];
   todayReport: DailyReport;
   selectedReport: DailyReport;
+  activeChatReport: DailyReport;
 
   customFoods: CustomFoodItem[];
   addCustomFood: (food: Omit<CustomFoodItem, 'id' | 'key'>) => void;
@@ -159,13 +223,24 @@ interface AppContextValue {
   authLoading: boolean;
   syncStatus: SyncStatus;
   lastSyncedAt: string | null;
-  registerAccount: (
-    email: string,
-    password: string,
-    name: string,
-  ) => Promise<{ ok: boolean; error?: string }>;
-  loginAccount: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
+  registerAccount: (email: string, password: string, name: string) => Promise<RegisterResult>;
+  verifyEmailAccount: (email: string, code: string) => Promise<{ ok: boolean; error?: string }>;
+  resendVerificationCode: (email: string) => Promise<{
+    ok: boolean;
+    smtpConfigured?: boolean;
+    devCode?: string;
+    error?: string;
+  }>;
+  loginAccount: (email: string, password: string) => Promise<LoginResult>;
   logoutAccount: () => Promise<void>;
+  startProCheckout: (paymentType?: 'AC' | 'PC') => Promise<{
+    ok: boolean;
+    alreadyPro?: boolean;
+    confirmationUrl?: string;
+    error?: string;
+  }>;
+  verifyProPayment: () => Promise<{ ok: boolean; paid: boolean; error?: string }>;
+  redeemProPromo: (promoCode: string) => Promise<{ ok: boolean; error?: string }>;
 
   updateReport: (reportId: string, updater: (prev: DailyReport) => DailyReport) => void;
   addMeal: (reportId: string, meal: Omit<MealEntry, 'id'>) => void;
@@ -186,19 +261,22 @@ interface AppContextValue {
   ) => void;
   cancelProposal: (messageId: string) => void;
   openReportInHistory: (reportId: string) => void;
-  loadSampleData: () => void;
   clearAllData: () => void;
 }
 
 const AppStateContext = createContext<AppContextValue | null>(null);
 
 export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [todayISO, setTodayISO] = useState<string>(() => getTodayISO());
   const [persisted, setPersisted] = useState<PersistedState>(() => loadLocalState());
   const [activeTab, setActiveTab] = useState<NavigationTab>('today');
-  const [selectedReportId, setSelectedReportId] = useState<string>(
-    () => persisted.reports[0]?.id ?? '',
-  );
+  const [selectedReportId, setSelectedReportId] = useState<string>(() => {
+    const initial = loadLocalState();
+    const todayRep = initial.reports.find((r) => r.date === getTodayISO());
+    return todayRep?.id ?? initial.reports[0]?.id ?? '';
+  });
   const [mobileChatOpen, setMobileChatOpen] = useState(false);
+  const [proModalOpen, setProModalOpen] = useState(false);
   const [isParsing, setIsParsing] = useState(false);
 
   const [aiQuota, setAiQuota] = useState<AiQuotaInfo | null>(null);
@@ -207,6 +285,33 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('guest');
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const skipNextSyncRef = useRef(false);
+
+  const isPro = Boolean(authUser?.isPro);
+
+  // Automatically detect midnight rollover in user's local timezone (even if tab stays open!)
+  useEffect(() => {
+    const checkDateRollover = () => {
+      const currentLocalDate = getTodayISO();
+      setTodayISO((prev) => (prev !== currentLocalDate ? currentLocalDate : prev));
+    };
+
+    const intervalId = window.setInterval(checkDateRollover, 30_000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        checkDateRollover();
+        void apiFetchQuota(getTodayISO()).then((q) => {
+          if (q) setAiQuota(q);
+        });
+      }
+    };
+    window.addEventListener('focus', checkDateRollover);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', checkDateRollover);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
 
   // Sync root theme class (dark / light)
   useEffect(() => {
@@ -220,16 +325,30 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   }, [persisted.uiPrefs.theme]);
 
-  // Ensure a report for today always exists (even if user opens app on a new calendar day)
-  const todayISO = getTodayISO();
+  // Whenever local calendar date rolls over to a new day:
+  // 1. Automatically create today's day with a fresh AI chat (preserving yesterday's chat in history)
+  // 2. Refresh server AI quota for the new local day so 15 requests reset together with the chat!
   useEffect(() => {
     setPersisted((prev) => {
-      if (prev.reports.some((r) => r.date === todayISO)) return prev;
-      const freshToday = createEmptyTodayReport(prev.profile.weightKg);
-      return {
-        ...prev,
-        reports: [freshToday, ...prev.reports].sort((a, b) => b.date.localeCompare(a.date)),
-      };
+      const alreadyExists = prev.reports.some((r) => r.date === todayISO);
+      const nextReports = ensureTodayInReports(prev.reports, prev.profile.weightKg, todayISO);
+      if (alreadyExists) {
+        const prevToday = prev.reports.find((r) => r.date === todayISO);
+        if (prevToday?.chatMessages && prevToday.chatMessages.length > 0) {
+          return prev;
+        }
+      }
+      return { ...prev, reports: nextReports };
+    });
+
+    setSelectedReportId((prevId) => {
+      const newTodayId = `rep-${todayISO}`;
+      // Auto-focus new day if user wasn't explicitly browsing a specific older day in History
+      return activeTab === 'history' && prevId ? prevId : newTodayId;
+    });
+
+    void apiFetchQuota(todayISO).then((q) => {
+      if (q) setAiQuota(q);
     });
   }, [todayISO]);
 
@@ -247,16 +366,16 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   }, [persisted]);
 
-  // Restore session & fetch server-enforced AI quota
+  // Restore session & fetch server-enforced AI quota aligned to local day
   useEffect(() => {
     let active = true;
     (async () => {
-      const quota = await apiFetchQuota();
-      if (!active) return;
-      if (quota) setAiQuota(quota);
-
+      const currentDay = getTodayISO();
       const token = getStoredAuthToken();
       if (!token) {
+        const quota = await apiFetchQuota(currentDay);
+        if (!active) return;
+        if (quota) setAiQuota(quota);
         setSyncStatus('guest');
         setAuthLoading(false);
         return;
@@ -267,16 +386,45 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         if (!active) return;
         if (me.ok && me.data?.user) {
           setAuthUser(me.data.user);
-          const loaded = await apiLoadState<Partial<PersistedState>>();
+          const [loaded, quota] = await Promise.all([
+            apiLoadState<Partial<PersistedState>>(),
+            apiFetchQuota(currentDay),
+          ]);
           if (!active) return;
+          if (quota) setAiQuota(quota);
+
           if (loaded.ok && loaded.data?.found && loaded.data.state) {
-            skipNextSyncRef.current = true;
             const hydrated = hydrateState(loaded.data.state);
+            const cloudHadToday = Boolean(
+              loaded.data.state.reports?.some((r) => r.date === currentDay),
+            );
+            // Only skip cloud sync if cloud already contained today's report
+            skipNextSyncRef.current = cloudHadToday;
             setPersisted(hydrated);
-            setSelectedReportId(hydrated.reports[0]?.id ?? '');
+            const todayRep = hydrated.reports.find((r) => r.date === currentDay) ?? hydrated.reports[0];
+            setSelectedReportId(todayRep?.id ?? '');
             setLastSyncedAt(loaded.data.updatedAt);
           }
           setSyncStatus('synced');
+
+          // Automatically verify pending payment when returning from YooMoney / YooKassa checkout
+          const params = new URLSearchParams(window.location.search);
+          if (params.get('pro_payment') === 'check') {
+            params.delete('pro_payment');
+            const cleanUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}`;
+            window.history.replaceState({}, '', cleanUrl);
+            let checkRes = await apiVerifyProPayment();
+            if (active && (!checkRes.ok || !checkRes.data?.paid)) {
+              await new Promise((r) => window.setTimeout(r, 2500));
+              if (active) checkRes = await apiVerifyProPayment();
+            }
+            if (active && checkRes.ok && checkRes.data?.paid && checkRes.data.user) {
+              setAuthUser(checkRes.data.user);
+              const nextQuota = await apiFetchQuota(currentDay);
+              if (active && nextQuota) setAiQuota(nextQuota);
+            }
+            if (active) setProModalOpen(true);
+          }
         } else if (me.status === 401) {
           setStoredAuthToken(null);
           setSyncStatus('guest');
@@ -324,6 +472,15 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const selectedReport = useMemo(() => {
     return persisted.reports.find((r) => r.id === selectedReportId) ?? todayReport;
   }, [persisted.reports, selectedReportId, todayReport]);
+
+  // Active chat belongs to the selected day when in History, otherwise Today
+  const activeChatReport = activeTab === 'history' ? selectedReport : todayReport;
+
+  const messages = useMemo(() => {
+    const list = activeChatReport?.chatMessages;
+    if (Array.isArray(list) && list.length > 0) return list;
+    return activeChatReport?.date === todayISO ? createWelcomeMessages() : [];
+  }, [activeChatReport, todayISO]);
 
   const updateProfile = (updater: (prev: UserProfile) => UserProfile) => {
     setPersisted((prev) => ({ ...prev, profile: updater(prev.profile) }));
@@ -422,12 +579,13 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const created: DailyReport = {
       id: `rep-${dateISO}`,
       date: dateISO,
-      title: `День ${dateISO}`,
+      title: dateISO === todayISO ? 'Сегодня' : `День ${dateISO}`,
       summary: '',
       waterLiters: 0,
       bodyWeightKg: persisted.profile.weightKg,
       meals: [],
       workouts: [],
+      chatMessages: createWelcomeMessages(),
       updatedAt: new Date().toISOString(),
     };
     setPersisted((prev) => ({
@@ -486,10 +644,28 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   };
 
-  const registerAccount = async (email: string, password: string, name: string) => {
+  const registerAccount = async (
+    email: string,
+    password: string,
+    name: string,
+  ): Promise<RegisterResult> => {
     const res = await apiRegister(email, password, name);
     if (!res.ok || !res.data) {
       return { ok: false, error: res.error || 'Не удалось создать аккаунт.' };
+    }
+    return {
+      ok: true,
+      requiresVerification: res.data.requiresVerification,
+      email: res.data.email,
+      smtpConfigured: res.data.smtpConfigured,
+      devCode: res.data.devCode,
+    };
+  };
+
+  const verifyEmailAccount = async (email: string, code: string) => {
+    const res = await apiVerifyEmail(email, code);
+    if (!res.ok || !res.data) {
+      return { ok: false, error: res.error || 'Неверный код подтверждения.' };
     }
     setStoredAuthToken(res.data.token);
     setAuthUser(res.data.user);
@@ -512,32 +688,59 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       setSyncStatus('synced');
       setLastSyncedAt(saveRes.data.updatedAt);
     }
-    const quota = await apiFetchQuota();
+    const quota = await apiFetchQuota(getTodayISO());
     if (quota) setAiQuota(quota);
     return { ok: true };
   };
 
-  const loginAccount = async (email: string, password: string) => {
+  const resendVerificationCode = async (email: string) => {
+    const res = await apiResendVerificationCode(email);
+    if (!res.ok || !res.data) {
+      return { ok: false, error: res.error || 'Не удалось отправить код повторно.' };
+    }
+    return {
+      ok: true,
+      smtpConfigured: res.data.smtpConfigured,
+      devCode: res.data.devCode,
+    };
+  };
+
+  const loginAccount = async (email: string, password: string): Promise<LoginResult> => {
     const res = await apiLogin(email, password);
     if (!res.ok || !res.data) {
+      if (res.status === 403 && res.raw?.needsVerification) {
+        return {
+          ok: false,
+          needsVerification: true,
+          email: typeof res.raw.email === 'string' ? res.raw.email : email,
+          error: res.error || 'Подтвердите email кодом из письма.',
+        };
+      }
       return { ok: false, error: res.error || 'Неверный email или пароль.' };
     }
     setStoredAuthToken(res.data.token);
     setAuthUser(res.data.user);
 
+    const currentDay = getTodayISO();
     const loaded = await apiLoadState<Partial<PersistedState>>();
     if (loaded.ok && loaded.data?.found && loaded.data.state) {
-      skipNextSyncRef.current = true;
       const hydrated = hydrateState(loaded.data.state);
+      const cloudHadToday = Boolean(loaded.data.state.reports?.some((r) => r.date === currentDay));
+      skipNextSyncRef.current = cloudHadToday;
       setPersisted(hydrated);
-      setSelectedReportId(hydrated.reports[0]?.id ?? '');
+      const todayRep = hydrated.reports.find((r) => r.date === currentDay) ?? hydrated.reports[0];
+      setSelectedReportId(todayRep?.id ?? '');
       setLastSyncedAt(loaded.data.updatedAt);
     } else {
-      const saveRes = await apiSaveState(persisted);
+      const fresh = createCleanState(res.data.user.name);
+      skipNextSyncRef.current = true;
+      setPersisted(fresh);
+      setSelectedReportId(fresh.reports[0]?.id ?? '');
+      const saveRes = await apiSaveState(fresh);
       if (saveRes.ok && saveRes.data) setLastSyncedAt(saveRes.data.updatedAt);
     }
     setSyncStatus('synced');
-    const quota = await apiFetchQuota();
+    const quota = await apiFetchQuota(currentDay);
     if (quota) setAiQuota(quota);
     return { ok: true };
   };
@@ -546,8 +749,50 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     await apiLogout();
     setStoredAuthToken(null);
     setAuthUser(null);
+    setProModalOpen(false);
     setSyncStatus('guest');
     setLastSyncedAt(null);
+  };
+
+  const startProCheckout = async (paymentType: 'AC' | 'PC' = 'AC') => {
+    const res = await apiStartProCheckout(paymentType);
+    if (!res.ok || !res.data) {
+      return { ok: false, error: res.error || 'Не удалось создать платёж.' };
+    }
+    if (res.data.alreadyPro && res.data.user) {
+      setAuthUser(res.data.user);
+      const quota = await apiFetchQuota(getTodayISO());
+      if (quota) setAiQuota(quota);
+      return { ok: true, alreadyPro: true };
+    }
+    return {
+      ok: true,
+      confirmationUrl: res.data.confirmationUrl,
+    };
+  };
+
+  const verifyProPayment = async () => {
+    const res = await apiVerifyProPayment();
+    if (!res.ok || !res.data) {
+      return { ok: false, paid: false, error: res.error || 'Не удалось проверить статус оплаты.' };
+    }
+    if (res.data.paid && res.data.user) {
+      setAuthUser(res.data.user);
+      const quota = await apiFetchQuota(getTodayISO());
+      if (quota) setAiQuota(quota);
+    }
+    return { ok: true, paid: Boolean(res.data.paid) };
+  };
+
+  const redeemProPromo = async (promoCode: string) => {
+    const res = await apiRedeemProPromo(promoCode);
+    if (!res.ok || !res.data?.user) {
+      return { ok: false, error: res.error || 'Неверный промокод.' };
+    }
+    setAuthUser(res.data.user);
+    const quota = await apiFetchQuota(getTodayISO());
+    if (quota) setAiQuota(quota);
+    return { ok: true };
   };
 
   const openReportInHistory = (reportId: string) => {
@@ -561,14 +806,17 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     confirmedWorkouts: WorkoutEntry[],
     waterLiters: number,
   ) => {
-    const msg = persisted.messages.find((m) => m.id === messageId);
+    const ownerReport = persisted.reports.find((r) =>
+      (r.chatMessages ?? []).some((m) => m.id === messageId),
+    );
+    const msg = ownerReport?.chatMessages?.find((m) => m.id === messageId);
     const proposal = msg?.pendingProposal;
-    if (!proposal || proposal.status !== 'pending') return;
+    if (!ownerReport || !proposal || proposal.status !== 'pending') return;
 
     const targetReport =
-      persisted.reports.find((r) => r.id === proposal.targetReportId) ?? todayReport;
+      persisted.reports.find((r) => r.id === proposal.targetReportId) ?? ownerReport;
 
-    const updatedReport: DailyReport = {
+    const nextReportData: DailyReport = {
       ...targetReport,
       meals: [...targetReport.meals, ...confirmedMeals],
       workouts: [...targetReport.workouts, ...confirmedWorkouts],
@@ -578,61 +826,90 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     const kcalAdded = confirmedMeals.reduce((s, m) => s + m.calories, 0);
     const kcalBurned = confirmedWorkouts.reduce((s, w) => s + w.caloriesBurned, 0);
-    const nextTotals = calculateDailyTotals(updatedReport, targets);
+    const nextTotals = calculateDailyTotals(nextReportData, targets);
 
+    const balanceVal = isPro ? nextTotals.adjustedRemainingCalories : nextTotals.remainingCalories;
     const balanceNote =
-      nextTotals.remainingCalories >= 0
-        ? `До дневной нормы осталось ${formatEnergy(nextTotals.remainingCalories, persisted.units)}.`
-        : `Дневная норма превышена на ${formatEnergy(Math.abs(nextTotals.remainingCalories), persisted.units)}.`;
+      balanceVal >= 0
+        ? `До дневной нормы${isPro && nextTotals.caloriesBurned > 0 ? ' (с учётом тренировок)' : ''} осталось ${formatEnergy(balanceVal, persisted.units)}.`
+        : `Дневная норма превышена на ${formatEnergy(Math.abs(balanceVal), persisted.units)}.`;
+
+    const patchChatMsg = (m: ChatMessage): ChatMessage =>
+      m.id === messageId
+        ? {
+            ...m,
+            text: `Записано в дневник. ${balanceNote}`,
+            reportLinkId: nextReportData.id,
+            reportFileLabel: `ОТЧЁТ_${nextReportData.date.split('-').reverse().join('_')}.MD`,
+            parsedSummary: {
+              mealsAdded: confirmedMeals.length,
+              workoutsAdded: confirmedWorkouts.length,
+              waterAddedLiters: waterLiters || undefined,
+              caloriesAdded: kcalAdded || undefined,
+              caloriesBurned: kcalBurned || undefined,
+            },
+            pendingProposal: {
+              ...proposal,
+              meals: confirmedMeals,
+              workouts: confirmedWorkouts,
+              waterLiters,
+              status: 'confirmed',
+            },
+          }
+        : m;
 
     setPersisted((prev) => ({
       ...prev,
-      reports: prev.reports.map((r) => (r.id === updatedReport.id ? updatedReport : r)),
-      messages: prev.messages.map((m) =>
-        m.id === messageId
-          ? {
-              ...m,
-              text: `Записано в дневник. ${balanceNote}`,
-              reportLinkId: updatedReport.id,
-              reportFileLabel: `ОТЧЁТ_${updatedReport.date.split('-').reverse().join('_')}.MD`,
-              parsedSummary: {
-                mealsAdded: confirmedMeals.length,
-                workoutsAdded: confirmedWorkouts.length,
-                waterAddedLiters: waterLiters || undefined,
-                caloriesAdded: kcalAdded || undefined,
-                caloriesBurned: kcalBurned || undefined,
-              },
-              pendingProposal: {
-                ...proposal,
-                meals: confirmedMeals,
-                workouts: confirmedWorkouts,
-                waterLiters,
-                status: 'confirmed',
-              },
-            }
-          : m,
-      ),
+      reports: prev.reports.map((r) => {
+        if (r.id === targetReport.id && r.id === ownerReport.id) {
+          return {
+            ...nextReportData,
+            chatMessages: (r.chatMessages ?? []).map(patchChatMsg),
+          };
+        }
+        if (r.id === targetReport.id) return nextReportData;
+        if (r.id === ownerReport.id) {
+          return {
+            ...r,
+            chatMessages: (r.chatMessages ?? []).map(patchChatMsg),
+            updatedAt: new Date().toISOString(),
+          };
+        }
+        return r;
+      }),
     }));
   };
 
   const cancelProposal = (messageId: string) => {
     setPersisted((prev) => ({
       ...prev,
-      messages: prev.messages.map((m) =>
-        m.id === messageId && m.pendingProposal
-          ? {
-              ...m,
-              text: 'Запись отменена.',
-              pendingProposal: { ...m.pendingProposal, status: 'cancelled' },
-            }
-          : m,
-      ),
+      reports: prev.reports.map((r) => {
+        if (!(r.chatMessages ?? []).some((m) => m.id === messageId)) return r;
+        return {
+          ...r,
+          chatMessages: (r.chatMessages ?? []).map((m) =>
+            m.id === messageId && m.pendingProposal
+              ? {
+                  ...m,
+                  text: 'Запись отменена.',
+                  pendingProposal: { ...m.pendingProposal, status: 'cancelled' },
+                }
+              : m,
+          ),
+        };
+      }),
     }));
   };
 
   const sendAssistantMessage = async (text: string, explicitTargetReportId?: string) => {
     const clean = text.trim();
     if (!clean) return;
+
+    // Ensure local date is completely up-to-date before sending
+    const currentLocalDate = getTodayISO();
+    if (currentLocalDate !== todayISO) {
+      setTodayISO(currentLocalDate);
+    }
 
     const targetId =
       explicitTargetReportId ||
@@ -647,10 +924,31 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       timestamp: nowTime,
     };
 
-    setPersisted((prev) => ({
+    const appendToDayChat = (
+      prev: PersistedState,
+      dayId: string,
+      newMsg: ChatMessage,
+      patchedReport?: DailyReport | null,
+    ): PersistedState => ({
       ...prev,
-      messages: [...prev.messages, userMsg],
-    }));
+      reports: prev.reports.map((r) => {
+        if (r.id !== dayId) return r;
+        const base = patchedReport && patchedReport.id === dayId ? patchedReport : r;
+        const existingChat =
+          Array.isArray(r.chatMessages) && r.chatMessages.length > 0
+            ? r.chatMessages
+            : r.date === currentLocalDate
+              ? createWelcomeMessages()
+              : [];
+        return {
+          ...base,
+          chatMessages: [...existingChat, newMsg],
+          updatedAt: new Date().toISOString(),
+        };
+      }),
+    });
+
+    setPersisted((prev) => appendToDayChat(prev, targetReport.id, userMsg));
 
     setIsParsing(true);
     try {
@@ -663,12 +961,15 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             ...persisted.profile.restrictions.dietary,
             ...persisted.profile.restrictions.physical,
           ],
+          clientDate: currentLocalDate,
           dailyContext: {
             date: targetReport.date,
             goalLabel: persisted.profile.goalLabel,
             caloriesIn: currentTotals.caloriesIn,
-            targetCalories: targets.calories,
-            remainingCalories: currentTotals.remainingCalories,
+            targetCalories: isPro ? currentTotals.adjustedTargetCalories : targets.calories,
+            remainingCalories: isPro
+              ? currentTotals.adjustedRemainingCalories
+              : currentTotals.remainingCalories,
             proteinIn: currentTotals.protein,
             targetProtein: targets.protein,
             fatIn: currentTotals.fat,
@@ -688,7 +989,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       let updatedReport: DailyReport | null = null;
 
       const limitHint = limitReached
-        ? ' (Дневной лимит расширенного ИИ исчерпан — сработал встроенный бесплатный разбор.)'
+        ? ' (Дневной лимит 15 запросов исчерпан — сработал встроенный бесплатный разбор. Сбросится в 00:00 или безлимит в PRO.)'
         : rateLimited
           ? ' (Вы пишете слишком быстро — сработал встроенный разбор.)'
           : '';
@@ -753,10 +1054,11 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             parts.push(`вода +${addedWater} л`);
           }
 
+          const remVal = isPro ? nextTotals.adjustedRemainingCalories : nextTotals.remainingCalories;
           const balanceNote =
-            nextTotals.remainingCalories >= 0
-              ? `До дневной нормы осталось ${formatEnergy(nextTotals.remainingCalories, persisted.units)}.`
-              : `Дневная норма превышена на ${formatEnergy(Math.abs(nextTotals.remainingCalories), persisted.units)}.`;
+            remVal >= 0
+              ? `До дневной нормы осталось ${formatEnergy(remVal, persisted.units)}.`
+              : `Дневная норма превышена на ${formatEnergy(Math.abs(remVal), persisted.units)}.`;
 
           assistantMsg = {
             id: uid('msg-a'),
@@ -804,7 +1106,6 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             timestamp: nowTime,
           };
         } else {
-          // Offline / fallback concrete meal suggestions respecting restrictions and remaining budget
           const totals = calculateDailyTotals(targetReport, targets);
           const dairyRestricted = persisted.profile.restrictions.dietary.some((d) =>
             d.toLowerCase().includes('лактоз'),
@@ -827,9 +1128,10 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             ideas.push('• Омлет из 2–3 яиц с зеленью и овощами (~280 ккал)');
           }
 
+          const remVal = isPro ? totals.adjustedRemainingCalories : totals.remainingCalories;
           const remText =
-            totals.remainingCalories >= 0
-              ? `В запасе на сегодня ещё ${formatEnergy(totals.remainingCalories, persisted.units)}`
+            remVal >= 0
+              ? `В запасе на сегодня ещё ${formatEnergy(remVal, persisted.units)}`
               : `Дневная норма уже закрыта (выбирайте максимально лёгкий вариант)`;
 
           assistantMsg = {
@@ -855,26 +1157,10 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         };
       }
 
-      setPersisted((prev) => ({
-        ...prev,
-        reports: updatedReport
-          ? prev.reports.map((r) => (r.id === updatedReport!.id ? updatedReport! : r))
-          : prev.reports,
-        messages: [...prev.messages, assistantMsg],
-      }));
+      setPersisted((prev) => appendToDayChat(prev, targetReport.id, assistantMsg, updatedReport));
     } finally {
       setIsParsing(false);
     }
-  };
-
-  const loadSampleData = () => {
-    const sampleReports = createSampleReports();
-    setPersisted((prev) => ({
-      ...prev,
-      uiPrefs: { ...prev.uiPrefs, onboardingDismissed: true },
-      reports: sampleReports,
-    }));
-    setSelectedReportId(sampleReports[0].id);
   };
 
   const clearAllData = () => {
@@ -890,6 +1176,10 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setSelectedReportId,
     mobileChatOpen,
     setMobileChatOpen,
+    proModalOpen,
+    setProModalOpen,
+    todayISO,
+    isPro,
     profile: persisted.profile,
     updateProfile,
     units: persisted.units,
@@ -901,12 +1191,13 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     reports: persisted.reports,
     todayReport,
     selectedReport,
+    activeChatReport,
     customFoods: persisted.customFoods,
     addCustomFood,
     toggleFavoriteFood,
     deleteCustomFood,
     quickAddCustomFood,
-    messages: persisted.messages,
+    messages,
     isParsing,
     aiQuota,
     authUser,
@@ -914,8 +1205,13 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     syncStatus,
     lastSyncedAt,
     registerAccount,
+    verifyEmailAccount,
+    resendVerificationCode,
     loginAccount,
     logoutAccount,
+    startProCheckout,
+    verifyProPayment,
+    redeemProPromo,
     updateReport,
     addMeal,
     updateMeal,
@@ -929,7 +1225,6 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     confirmProposal,
     cancelProposal,
     openReportInHistory,
-    loadSampleData,
     clearAllData,
   };
 

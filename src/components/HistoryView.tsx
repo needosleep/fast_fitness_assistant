@@ -4,6 +4,7 @@ import {
   BarChart3,
   CalendarPlus,
   FileText,
+  MessageSquare,
   Plus,
   Search,
   Trash2,
@@ -15,6 +16,7 @@ import { formatDateRu } from '../engine/exportFormatter';
 import { validateDailyReport } from '../engine/validation';
 import { useAppState } from '../state/AppStateContext';
 import { AnalyticsPanel } from './AnalyticsPanel';
+import { NumericInput } from './NumericInput';
 
 export const HistoryView: React.FC = () => {
   const {
@@ -102,18 +104,18 @@ export const HistoryView: React.FC = () => {
           </div>
 
           {subTab === 'records' && (
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 min-w-0">
               <input
                 type="date"
                 value={newDate}
                 onChange={(e) => setNewDate(e.target.value)}
-                className="rounded-xl bg-input border border-line px-2.5 py-1.5 text-xs text-ink"
+                className="min-w-0 max-w-[142px] sm:max-w-none rounded-xl bg-input border border-line px-2 sm:px-2.5 py-1.5 text-xs text-ink"
               />
               <button
                 type="button"
                 onClick={handleCreateDateReport}
                 disabled={!newDate}
-                className="w-9 h-9 flex items-center justify-center rounded-xl bg-card-inner border border-line text-accent-text hover:border-accent-border disabled:opacity-40 cursor-pointer"
+                className="w-9 h-9 shrink-0 flex items-center justify-center rounded-xl bg-card-inner border border-line text-accent-text hover:border-accent-border disabled:opacity-40 cursor-pointer"
                 title="Создать день"
                 aria-label="Создать день"
               >
@@ -168,6 +170,9 @@ export const HistoryView: React.FC = () => {
                     )}
                     <div className="mt-1 text-[11px] text-ink-faint tabular-nums">
                       {rep.meals.length} блюд · {rep.workouts.length} трен.
+                      {(rep.chatMessages?.filter((m) => m.role === 'user').length ?? 0) > 0
+                        ? ` · ${rep.chatMessages!.filter((m) => m.role === 'user').length} сообщ.`
+                        : ''}
                     </div>
                   </button>
                 );
@@ -215,34 +220,29 @@ export const HistoryView: React.FC = () => {
               </div>
               <label className="rounded-xl bg-card-inner border border-line p-2.5 block">
                 <div className="text-[10px] uppercase tracking-wider text-ink-faint">Вода (л)</div>
-                <input
-                  type="number"
-                  step="0.1"
-                  min="0"
-                  max="10"
+                <NumericInput
+                  min={0}
+                  max={10}
+                  decimals={2}
                   value={selectedReport.waterLiters}
-                  onChange={(e) =>
-                    updateReport(selectedReport.id, (r) => ({
-                      ...r,
-                      waterLiters: Math.max(0, Number(e.target.value) || 0),
-                    }))
-                  }
+                  onCommit={(v) => {
+                    if (v !== undefined) {
+                      updateReport(selectedReport.id, (r) => ({ ...r, waterLiters: v }));
+                    }
+                  }}
                   className="mt-0.5 w-full bg-transparent text-sm font-semibold text-cyan-600 dark:text-cyan-300 tabular-nums focus:outline-none"
                 />
               </label>
               <label className="rounded-xl bg-card-inner border border-line p-2.5 block">
                 <div className="text-[10px] uppercase tracking-wider text-ink-faint">Вес (кг)</div>
-                <input
-                  type="number"
-                  step="0.1"
-                  min="30"
-                  max="250"
-                  value={selectedReport.bodyWeightKg ?? ''}
-                  onChange={(e) =>
-                    updateReport(selectedReport.id, (r) => ({
-                      ...r,
-                      bodyWeightKg: e.target.value ? Number(e.target.value) : undefined,
-                    }))
+                <NumericInput
+                  min={30}
+                  max={250}
+                  decimals={1}
+                  allowEmpty
+                  value={selectedReport.bodyWeightKg}
+                  onCommit={(v) =>
+                    updateReport(selectedReport.id, (r) => ({ ...r, bodyWeightKg: v }))
                   }
                   className="mt-0.5 w-full bg-transparent text-sm font-semibold text-ink tabular-nums focus:outline-none"
                 />
@@ -361,15 +361,15 @@ export const HistoryView: React.FC = () => {
                       ).map(([field, label, val]) => (
                         <label key={field} className="text-[10px] text-ink-faint">
                           {label}
-                          <input
-                            type="number"
-                            min="0"
+                          <NumericInput
+                            min={0}
+                            max={field === 'calories' ? 10000 : 1000}
                             value={val}
-                            onChange={(e) =>
-                              updateMeal(selectedReport.id, meal.id, {
-                                [field]: Math.max(0, Number(e.target.value) || 0),
-                              })
-                            }
+                            onCommit={(v) => {
+                              if (v !== undefined) {
+                                updateMeal(selectedReport.id, meal.id, { [field]: v });
+                              }
+                            }}
                             className="mt-0.5 w-full rounded-lg bg-input border border-line px-2 py-1 text-xs text-ink tabular-nums"
                           />
                         </label>
@@ -455,44 +455,43 @@ export const HistoryView: React.FC = () => {
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                       <label className="text-[10px] text-ink-faint">
                         Мин
-                        <input
-                          type="number"
-                          min="1"
+                        <NumericInput
+                          min={1}
+                          max={600}
                           value={w.durationMin}
-                          onChange={(e) =>
-                            updateWorkout(selectedReport.id, w.id, {
-                              durationMin: Math.max(1, Number(e.target.value) || 0),
-                            })
-                          }
+                          onCommit={(v) => {
+                            if (v !== undefined) {
+                              updateWorkout(selectedReport.id, w.id, { durationMin: v });
+                            }
+                          }}
                           className="mt-0.5 w-full rounded-lg bg-input border border-line px-2 py-1 text-xs text-ink tabular-nums"
                         />
                       </label>
                       <label className="text-[10px] text-ink-faint">
                         Дист. (км)
-                        <input
-                          type="number"
-                          step="0.1"
-                          min="0"
-                          value={w.distanceKm ?? ''}
-                          onChange={(e) =>
-                            updateWorkout(selectedReport.id, w.id, {
-                              distanceKm: e.target.value ? Number(e.target.value) : undefined,
-                            })
+                        <NumericInput
+                          min={0}
+                          max={300}
+                          decimals={2}
+                          allowEmpty
+                          value={w.distanceKm}
+                          onCommit={(v) =>
+                            updateWorkout(selectedReport.id, w.id, { distanceKm: v })
                           }
                           className="mt-0.5 w-full rounded-lg bg-input border border-line px-2 py-1 text-xs text-ink tabular-nums"
                         />
                       </label>
                       <label className="text-[10px] text-ink-faint">
                         Расход (ккал)
-                        <input
-                          type="number"
-                          min="0"
+                        <NumericInput
+                          min={0}
+                          max={5000}
                           value={w.caloriesBurned}
-                          onChange={(e) =>
-                            updateWorkout(selectedReport.id, w.id, {
-                              caloriesBurned: Math.max(0, Number(e.target.value) || 0),
-                            })
-                          }
+                          onCommit={(v) => {
+                            if (v !== undefined) {
+                              updateWorkout(selectedReport.id, w.id, { caloriesBurned: v });
+                            }
+                          }}
                           className="mt-0.5 w-full rounded-lg bg-input border border-line px-2 py-1 text-xs text-ink tabular-nums"
                         />
                       </label>
@@ -516,6 +515,50 @@ export const HistoryView: React.FC = () => {
                   </div>
                 ))}
               </div>
+            </div>
+
+            {/* Saved AI Chat History for this day */}
+            <div className="space-y-2.5 pt-4 border-t border-line">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <MessageSquare className="w-4 h-4 text-accent-text" />
+                  <h2 className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                    История AI-чата за этот день
+                  </h2>
+                </div>
+                <span className="text-[11px] text-ink-faint tabular-nums">
+                  {(selectedReport.chatMessages ?? []).length} сообщ.
+                </span>
+              </div>
+
+              {(!selectedReport.chatMessages || selectedReport.chatMessages.length === 0) ? (
+                <p className="text-xs text-ink-faint">За этот день переписки с ИИ не сохранено.</p>
+              ) : (
+                <div className="rounded-2xl bg-card-inner border border-line p-3 max-h-72 overflow-y-auto space-y-2">
+                  {selectedReport.chatMessages.map((msg) => {
+                    const isUser = msg.role === 'user';
+                    return (
+                      <div
+                        key={msg.id}
+                        className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}
+                      >
+                        <div
+                          className={`max-w-[90%] rounded-xl px-3 py-2 text-xs leading-relaxed whitespace-pre-wrap ${
+                            isUser
+                              ? 'bg-accent text-accent-ink font-medium rounded-br-xs'
+                              : 'bg-card-solid border border-line text-ink rounded-bl-xs'
+                          }`}
+                        >
+                          {msg.text}
+                        </div>
+                        <span className="mt-0.5 px-1 text-[10px] text-ink-faint tabular-nums">
+                          {msg.timestamp}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         </div>

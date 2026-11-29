@@ -1,12 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import {
   Activity,
+  ArrowLeft,
   ArrowRight,
   CheckCircle2,
   Download,
   FileText,
+  MailCheck,
   Menu,
   Moon,
+  RefreshCw,
   ShieldCheck,
   Sparkles,
   Sun,
@@ -66,15 +69,27 @@ const MENU_FEATURES = [
 ];
 
 export const LandingPage: React.FC = () => {
-  const { uiPrefs, toggleTheme, registerAccount, loginAccount } = useAppState();
+  const {
+    uiPrefs,
+    toggleTheme,
+    registerAccount,
+    verifyEmailAccount,
+    resendVerificationCode,
+    loginAccount,
+  } = useAppState();
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [authMode, setAuthMode] = useState<'register' | 'login'>('register');
+  const [authMode, setAuthMode] = useState<'register' | 'login' | 'verify'>('register');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [verifyCode, setVerifyCode] = useState('');
+  const [verifyEmailAddr, setVerifyEmailAddr] = useState('');
+  const [devCodeHint, setDevCodeHint] = useState<string | null>(null);
+  const [resendCooldown, setResendCooldown] = useState(0);
   const [authError, setAuthError] = useState('');
+  const [authNotice, setAuthNotice] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
   const [demoIdx, setDemoIdx] = useState(0);
 
@@ -85,26 +100,87 @@ export const LandingPage: React.FC = () => {
     return () => clearInterval(id);
   }, []);
 
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const id = window.setTimeout(() => setResendCooldown((v) => Math.max(0, v - 1)), 1000);
+    return () => window.clearTimeout(id);
+  }, [resendCooldown]);
+
   const openAuth = (mode: 'register' | 'login') => {
     setMenuOpen(false);
     setAuthMode(mode);
     setAuthError('');
+    setAuthNotice('');
+    setDevCodeHint(null);
+    setVerifyCode('');
     setAuthModalOpen(true);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError('');
+    setAuthNotice('');
     setAuthBusy(true);
     try {
-      const res =
-        authMode === 'register'
-          ? await registerAccount(email, password, name.trim() || 'Пользователь')
-          : await loginAccount(email, password);
+      if (authMode === 'verify') {
+        const res = await verifyEmailAccount(verifyEmailAddr || email, verifyCode.trim());
+        if (!res.ok) {
+          setAuthError(res.error || 'Неверный код подтверждения.');
+        } else {
+          setAuthModalOpen(false);
+        }
+        return;
+      }
+
+      if (authMode === 'register') {
+        const res = await registerAccount(email, password, name.trim() || 'Пользователь');
+        if (!res.ok) {
+          setAuthError(res.error || 'Проверьте введённые данные.');
+        } else if (res.requiresVerification) {
+          setVerifyEmailAddr(res.email || email);
+          setVerifyCode('');
+          setDevCodeHint(res.smtpConfigured ? null : (res.devCode ?? null));
+          setResendCooldown(45);
+          setAuthMode('verify');
+        } else {
+          setAuthModalOpen(false);
+        }
+        return;
+      }
+
+      const res = await loginAccount(email, password);
       if (!res.ok) {
-        setAuthError(res.error || 'Проверьте введённые данные.');
+        if (res.needsVerification) {
+          setVerifyEmailAddr(res.email || email);
+          setVerifyCode('');
+          setDevCodeHint(null);
+          setAuthMode('verify');
+          setAuthError(res.error || 'Подтвердите email кодом из письма.');
+        } else {
+          setAuthError(res.error || 'Проверьте введённые данные.');
+        }
       } else {
         setAuthModalOpen(false);
+      }
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleResendCode = async () => {
+    if (resendCooldown > 0 || authBusy) return;
+    setAuthError('');
+    setAuthNotice('');
+    setAuthBusy(true);
+    try {
+      const targetEmail = verifyEmailAddr || email;
+      const res = await resendVerificationCode(targetEmail);
+      if (!res.ok) {
+        setAuthError(res.error || 'Не удалось отправить код повторно.');
+      } else {
+        setDevCodeHint(res.smtpConfigured ? null : (res.devCode ?? null));
+        setResendCooldown(45);
+        setAuthNotice('Новый код отправлен.');
       }
     } finally {
       setAuthBusy(false);
@@ -122,12 +198,12 @@ export const LandingPage: React.FC = () => {
         className="sticky top-0 z-30 border-b border-line backdrop-blur-md"
         style={{ backgroundColor: 'var(--ff-header)' }}
       >
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          <a href="#top" className="focus:outline-none">
-            <BrandLogo size="md" />
+        <div className="max-w-6xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4 min-w-0">
+          <a href="#top" className="focus:outline-none min-w-0 shrink">
+            <BrandLogo size="sm" />
           </a>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={toggleTheme}
@@ -161,7 +237,7 @@ export const LandingPage: React.FC = () => {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-8 items-center">
             {/* Left copy */}
             <div className="lg:col-span-6 space-y-6 animate-fade-up">
-              <h1 className="text-4xl sm:text-5xl lg:text-[54px] font-extrabold tracking-tight leading-[1.06] text-ink">
+              <h1 className="text-3xl sm:text-5xl lg:text-[54px] font-extrabold tracking-tight leading-[1.06] text-ink">
                 КОНТРОЛЬ ПИТАНИЯ{' '}
                 <span className="text-accent-text block mt-1">И ФИТНЕСА</span>
               </h1>
@@ -191,19 +267,19 @@ export const LandingPage: React.FC = () => {
               </div>
 
               {/* Compact promo strip ("Начни бесплатно" instead of "100% бесплатно") */}
-              <div className="grid grid-cols-3 gap-2.5 pt-2 max-w-md">
-                <div className="ff-card rounded-2xl p-3 text-center">
-                  <div className="text-sm font-bold text-accent-text leading-snug">
+              <div className="grid grid-cols-3 gap-2 sm:gap-2.5 pt-2 max-w-md">
+                <div className="ff-card rounded-2xl p-2.5 sm:p-3 text-center flex items-center justify-center">
+                  <div className="text-xs sm:text-sm font-bold text-accent-text leading-snug">
                     Начни бесплатно
                   </div>
                 </div>
-                <div className="ff-card rounded-2xl p-3 text-center">
-                  <div className="text-base font-bold text-ink leading-none">0</div>
-                  <div className="text-[11px] text-ink-muted mt-1">Рекламы</div>
+                <div className="ff-card rounded-2xl p-2.5 sm:p-3 text-center">
+                  <div className="text-sm sm:text-base font-bold text-ink leading-none">0</div>
+                  <div className="text-[10px] sm:text-[11px] text-ink-muted mt-1">Рекламы</div>
                 </div>
-                <div className="ff-card rounded-2xl p-3 text-center">
-                  <div className="text-base font-bold text-accent-text leading-none">2-в-1</div>
-                  <div className="text-[11px] text-ink-muted mt-1">Еда + спорт</div>
+                <div className="ff-card rounded-2xl p-2.5 sm:p-3 text-center">
+                  <div className="text-sm sm:text-base font-bold text-accent-text leading-none">2-в-1</div>
+                  <div className="text-[10px] sm:text-[11px] text-ink-muted mt-1">Еда + спорт</div>
                 </div>
               </div>
             </div>
@@ -235,7 +311,7 @@ export const LandingPage: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-4 gap-2 sm:gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
                   {PREVIEW_RINGS.map((ring) => {
                     const r = 24;
                     const c = 2 * Math.PI * r;
@@ -624,7 +700,11 @@ export const LandingPage: React.FC = () => {
               <div>
                 <BrandLogo size="sm" />
                 <h2 className="text-lg font-bold text-ink mt-3">
-                  {authMode === 'register' ? 'Быстрая регистрация' : 'Войти'}
+                  {authMode === 'verify'
+                    ? 'Подтверждение email'
+                    : authMode === 'register'
+                      ? 'Быстрая регистрация'
+                      : 'Войти'}
                 </h2>
               </div>
               <button
@@ -637,94 +717,185 @@ export const LandingPage: React.FC = () => {
               </button>
             </div>
 
-            {/* Mode tabs */}
-            <div className="grid grid-cols-2 rounded-xl bg-card-inner border border-line p-1 text-xs font-medium">
-              <button
-                type="button"
-                onClick={() => {
-                  setAuthMode('register');
-                  setAuthError('');
-                }}
-                className={`py-2 rounded-lg transition-colors cursor-pointer ${
-                  authMode === 'register'
-                    ? 'bg-accent text-accent-ink font-semibold'
-                    : 'text-ink-muted hover:text-ink'
-                }`}
-              >
-                Зарегистрироваться
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setAuthMode('login');
-                  setAuthError('');
-                }}
-                className={`py-2 rounded-lg transition-colors cursor-pointer ${
-                  authMode === 'login'
-                    ? 'bg-accent text-accent-ink font-semibold'
-                    : 'text-ink-muted hover:text-ink'
-                }`}
-              >
-                Войти
-              </button>
-            </div>
+            {/* Mode tabs (hidden during email verification step) */}
+            {authMode !== 'verify' && (
+              <div className="grid grid-cols-2 rounded-xl bg-card-inner border border-line p-1 text-xs font-medium">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode('register');
+                    setAuthError('');
+                    setAuthNotice('');
+                  }}
+                  className={`py-2 rounded-lg transition-colors cursor-pointer ${
+                    authMode === 'register'
+                      ? 'bg-accent text-accent-ink font-semibold'
+                      : 'text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  Зарегистрироваться
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode('login');
+                    setAuthError('');
+                    setAuthNotice('');
+                  }}
+                  className={`py-2 rounded-lg transition-colors cursor-pointer ${
+                    authMode === 'login'
+                      ? 'bg-accent text-accent-ink font-semibold'
+                      : 'text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  Войти
+                </button>
+              </div>
+            )}
 
             <form onSubmit={handleSubmit} className="space-y-3.5">
-              {authMode === 'register' && (
-                <label className="block space-y-1.5 text-xs font-medium text-ink-secondary">
-                  <span>Имя</span>
-                  <input
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    required
-                    className="w-full rounded-xl bg-input border border-line px-3.5 py-2.5 text-sm text-ink focus:outline-none focus:border-accent-border"
-                  />
-                </label>
+              {authMode === 'verify' ? (
+                <>
+                  <div className="rounded-2xl bg-card-inner border border-line p-3.5 flex items-start gap-3">
+                    <div className="w-9 h-9 rounded-xl bg-accent-soft border border-accent-border flex items-center justify-center text-accent-text shrink-0">
+                      <MailCheck className="w-4 h-4" />
+                    </div>
+                    <div className="text-xs text-ink-secondary leading-relaxed">
+                      Введите 6-значный код, отправленный на{' '}
+                      <strong className="text-ink break-all">{verifyEmailAddr || email}</strong>.
+                    </div>
+                  </div>
+
+                  {devCodeHint && (
+                    <div className="rounded-xl bg-accent-soft border border-accent-border px-3 py-2 text-xs text-accent-text">
+                      Код подтверждения:{' '}
+                      <strong className="font-mono tracking-widest text-sm">{devCodeHint}</strong>
+                    </div>
+                  )}
+
+                  <label className="block space-y-1.5 text-xs font-medium text-ink-secondary">
+                    <span>Код из письма</span>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      required
+                      maxLength={6}
+                      value={verifyCode}
+                      onChange={(e) => setVerifyCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      className="w-full rounded-xl bg-input border border-line px-3.5 py-3 text-center text-xl font-bold tracking-[0.45em] text-ink tabular-nums focus:outline-none focus:border-accent-border"
+                    />
+                  </label>
+
+                  {authNotice && (
+                    <div className="rounded-xl bg-accent-soft border border-accent-border px-3 py-2 text-xs text-accent-text">
+                      {authNotice}
+                    </div>
+                  )}
+
+                  {authError && (
+                    <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 px-3 py-2 text-xs text-rose-500">
+                      {authError}
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={authBusy || verifyCode.length < 6}
+                    className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-accent text-accent-ink py-3 text-sm font-bold hover:bg-accent-hover disabled:opacity-50 transition-all cursor-pointer"
+                  >
+                    <span>{authBusy ? 'Проверяем...' : 'Подтвердить и войти'}</span>
+                    {!authBusy && <ArrowRight className="w-4 h-4" />}
+                  </button>
+
+                  <div className="flex items-center justify-between gap-2 pt-1 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthMode('register');
+                        setAuthError('');
+                        setAuthNotice('');
+                      }}
+                      className="inline-flex items-center gap-1 text-ink-muted hover:text-ink cursor-pointer"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <span>Изменить email</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={resendCooldown > 0 || authBusy}
+                      onClick={() => void handleResendCode()}
+                      className="inline-flex items-center gap-1 text-accent-text hover:underline disabled:opacity-45 disabled:no-underline cursor-pointer"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>
+                        {resendCooldown > 0
+                          ? `Повторить (${resendCooldown} с)`
+                          : 'Отправить повторно'}
+                      </span>
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  {authMode === 'register' && (
+                    <label className="block space-y-1.5 text-xs font-medium text-ink-secondary">
+                      <span>Имя</span>
+                      <input
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        required
+                        className="w-full rounded-xl bg-input border border-line px-3.5 py-2.5 text-sm text-ink focus:outline-none focus:border-accent-border"
+                      />
+                    </label>
+                  )}
+
+                  <label className="block space-y-1.5 text-xs font-medium text-ink-secondary">
+                    <span>Email</span>
+                    <input
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      className="w-full rounded-xl bg-input border border-line px-3.5 py-2.5 text-sm text-ink focus:outline-none focus:border-accent-border"
+                    />
+                  </label>
+
+                  <label className="block space-y-1.5 text-xs font-medium text-ink-secondary">
+                    <span>Пароль</span>
+                    <input
+                      type="password"
+                      required
+                      minLength={6}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      className="w-full rounded-xl bg-input border border-line px-3.5 py-2.5 text-sm text-ink focus:outline-none focus:border-accent-border"
+                    />
+                  </label>
+
+                  {authError && (
+                    <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 px-3 py-2 text-xs text-rose-500">
+                      {authError}
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={authBusy}
+                    className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-accent text-accent-ink py-3 text-sm font-bold hover:bg-accent-hover disabled:opacity-50 transition-all cursor-pointer"
+                  >
+                    <span>
+                      {authBusy
+                        ? 'Секунду...'
+                        : authMode === 'register'
+                          ? 'Зарегистрироваться'
+                          : 'Войти'}
+                    </span>
+                    {!authBusy && <ArrowRight className="w-4 h-4" />}
+                  </button>
+                </>
               )}
-
-              <label className="block space-y-1.5 text-xs font-medium text-ink-secondary">
-                <span>Email</span>
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="w-full rounded-xl bg-input border border-line px-3.5 py-2.5 text-sm text-ink focus:outline-none focus:border-accent-border"
-                />
-              </label>
-
-              <label className="block space-y-1.5 text-xs font-medium text-ink-secondary">
-                <span>Пароль</span>
-                <input
-                  type="password"
-                  required
-                  minLength={6}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="w-full rounded-xl bg-input border border-line px-3.5 py-2.5 text-sm text-ink focus:outline-none focus:border-accent-border"
-                />
-              </label>
-
-              {authError && (
-                <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 px-3 py-2 text-xs text-rose-500">
-                  {authError}
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={authBusy}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-accent text-accent-ink py-3 text-sm font-bold hover:bg-accent-hover disabled:opacity-50 transition-all cursor-pointer"
-              >
-                <span>
-                  {authBusy
-                    ? 'Секунду...'
-                    : authMode === 'register'
-                      ? 'Зарегистрироваться'
-                      : 'Войти'}
-                </span>
-                {!authBusy && <ArrowRight className="w-4 h-4" />}
-              </button>
             </form>
           </div>
         </div>

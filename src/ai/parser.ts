@@ -292,6 +292,7 @@ export async function parseWithBestAvailableParser(params: {
   customFoods: CustomFoodItem[];
   restrictions: string[];
   dailyContext?: DailyContextSnapshot;
+  clientDate?: string;
 }): Promise<ResolvedParseResult> {
   const catalogHints = [
     ...params.customFoods.map((cf) => `${cf.key} (${cf.name})`),
@@ -303,6 +304,7 @@ export async function parseWithBestAvailableParser(params: {
     catalogHints,
     restrictions: params.restrictions,
     dailyContext: params.dailyContext,
+    clientDate: params.clientDate,
   });
 
   if (remote.status === 429) {

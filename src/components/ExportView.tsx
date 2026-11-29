@@ -105,14 +105,14 @@ export const ExportView: React.FC = () => {
                   key={k}
                   type="button"
                   onClick={() => setFormat(k)}
-                  className={`inline-flex items-center justify-center gap-1.5 h-10 rounded-xl border text-xs font-medium transition-colors cursor-pointer ${
+                  className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 h-10 px-1.5 sm:px-2 rounded-xl border text-[11px] sm:text-xs font-medium min-w-0 transition-colors cursor-pointer ${
                     format === k
                       ? 'bg-accent-soft border-accent-border text-accent-text'
                       : 'bg-card-inner border-line text-ink-secondary hover:border-line-strong'
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5 shrink-0" />
-                  <span>{label}</span>
+                  <span className="truncate">{label}</span>
                 </button>
               ))}
             </div>

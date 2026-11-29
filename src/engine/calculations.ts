@@ -96,6 +96,9 @@ export function calculateDailyTotals(
 
   const waterLiters = Number((Number(report.waterLiters) || 0).toFixed(2));
   const netCalories = caloriesIn - caloriesBurned;
+  const adjustedTargetCalories = targets.calories + caloriesBurned;
+  const adjustedRemainingCalories = adjustedTargetCalories - caloriesIn;
+  const netBalanceVsTarget = netCalories - targets.calories;
 
   const pct = (val: number, max: number) =>
     max > 0 ? Math.min(140, Math.round((val / max) * 100)) : 0;
@@ -116,6 +119,10 @@ export function calculateDailyTotals(
     carbsProgressPct: pct(carbs, targets.carbs),
     waterProgressPct: pct(waterLiters, targets.waterLiters),
     remainingCalories: targets.calories - caloriesIn,
+    adjustedTargetCalories,
+    adjustedRemainingCalories,
+    netBalanceVsTarget,
+    adjustedProgressPct: pct(caloriesIn, adjustedTargetCalories),
   };
 }
 

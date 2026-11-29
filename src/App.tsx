@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CalendarDays,
+  Crown,
   Download,
   FileClock,
   GripVertical,
@@ -16,6 +17,7 @@ import { BrandLogo } from './components/BrandLogo';
 import { ExportView } from './components/ExportView';
 import { HistoryView } from './components/HistoryView';
 import { LandingPage } from './components/LandingPage';
+import { ProModal } from './components/ProModal';
 import { SettingsView } from './components/SettingsView';
 import { TodayView } from './components/TodayView';
 import type { NavigationTab } from './domain/types';
@@ -40,6 +42,8 @@ const AppShell: React.FC = () => {
     toggleTheme,
     mobileChatOpen,
     setMobileChatOpen,
+    setProModalOpen,
+    isPro,
     authUser,
     authLoading,
   } = useAppState();
@@ -121,25 +125,26 @@ const AppShell: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-canvas text-ink relative">
+    <div className="min-h-screen w-full max-w-full overflow-x-clip flex flex-col bg-canvas text-ink relative">
       <AmbientBackground variant="app" />
 
-      {/* Clean, balanced Top Header */}
+      {/* Clean, balanced Top Header (fits 320px portrait mobile through zoomed desktop without overflow) */}
       <header
-        className="no-print sticky top-0 z-30 h-16 border-b border-line backdrop-blur-md px-4 lg:px-6 flex items-center justify-between gap-3"
+        className="no-print sticky top-0 z-30 h-16 w-full max-w-full border-b border-line backdrop-blur-md px-3 sm:px-4 lg:px-5 flex items-center justify-between gap-2"
         style={{ backgroundColor: 'var(--ff-header)' }}
       >
         {/* Left: Brand */}
         <button
           type="button"
           onClick={() => setActiveTab('today')}
-          className="cursor-pointer focus:outline-none shrink-0"
+          className="cursor-pointer focus:outline-none shrink-0 min-w-0"
+          aria-label="FastFitnessAssistant"
         >
-          <BrandLogo size="sm" />
+          <BrandLogo size="sm" textVisibility="app-header" />
         </button>
 
         {/* Center: Clean 3-section pill (Desktop) */}
-        <nav className="hidden md:flex items-center gap-1 rounded-xl bg-card-inner border border-line p-1">
+        <nav className="hidden md:flex items-center gap-0.5 lg:gap-1 rounded-xl bg-card-inner border border-line p-1 shrink-0">
           {PRIMARY_NAV.map(({ id, label, icon: Icon }) => {
             const active = activeTab === id;
             return (
@@ -147,7 +152,7 @@ const AppShell: React.FC = () => {
                 key={id}
                 type="button"
                 onClick={() => setActiveTab(id)}
-                className={`inline-flex items-center gap-2 h-8 px-3.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 lg:gap-2 h-8 px-2.5 lg:px-3.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
                   active
                     ? 'bg-card-elevated text-accent-text shadow-xs'
                     : 'text-ink-muted hover:text-ink'
@@ -160,27 +165,42 @@ const AppShell: React.FC = () => {
           })}
         </nav>
 
-        {/* Right: Prominent AI-chat + Theme + User & Settings Icon */}
-        <div className="flex items-center gap-2 shrink-0">
+        {/* Right: Prominent AI-chat + PRO + Theme + User & Settings Icon */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 min-w-0">
           {/* Prominent AI-chat button */}
           <button
             type="button"
             onClick={handleToggleChat}
-            className={`inline-flex items-center gap-2 h-9 px-3.5 rounded-xl text-xs font-bold transition-all active:scale-95 cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 sm:gap-2 h-8 sm:h-9 px-2.5 sm:px-3.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all active:scale-95 cursor-pointer ${
               uiPrefs.assistantOpenDesktop
                 ? 'bg-accent text-accent-ink shadow-[0_4px_18px_rgba(184,249,53,0.28)] hover:bg-accent-hover'
                 : 'bg-accent text-accent-ink shadow-[0_6px_22px_rgba(184,249,53,0.34)] hover:bg-accent-hover'
             }`}
           >
-            <Sparkles className="w-4 h-4 shrink-0" />
+            <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
             <span>AI-чат</span>
+          </button>
+
+          {/* Unobtrusive PRO button */}
+          <button
+            type="button"
+            onClick={() => setProModalOpen(true)}
+            className={`inline-flex items-center gap-1 sm:gap-1.5 h-8 sm:h-9 px-2 sm:px-3 rounded-xl text-xs font-semibold whitespace-nowrap border transition-colors cursor-pointer ${
+              isPro
+                ? 'bg-accent-soft border-accent-border text-accent-text'
+                : 'bg-card-inner border-line text-ink-secondary hover:text-ink hover:border-accent-border'
+            }`}
+            title={isPro ? 'PRO-версия активна' : 'Узнать о PRO-версии'}
+          >
+            <Crown className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <span>PRO</span>
           </button>
 
           {/* Theme icon */}
           <button
             type="button"
             onClick={toggleTheme}
-            className="w-9 h-9 flex items-center justify-center rounded-xl bg-card-inner border border-line text-ink-muted hover:text-ink hover:border-line-strong transition-colors cursor-pointer"
+            className="w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center rounded-xl bg-card-inner border border-line text-ink-muted hover:text-ink hover:border-line-strong transition-colors cursor-pointer shrink-0"
             title={uiPrefs.theme === 'dark' ? 'Светлая тема' : 'Тёмная тема'}
             aria-label="Переключить тему"
           >
@@ -191,25 +211,26 @@ const AppShell: React.FC = () => {
             )}
           </button>
 
-          {/* User name + Settings icon right beside it */}
-          <div className="flex items-center rounded-xl bg-card-inner border border-line p-0.5">
+          {/* User name (shown on wide xl+ screens so it never clips when zoomed) + Settings icon */}
+          <div className="flex items-center rounded-xl bg-card-inner border border-line p-0.5 shrink-0">
             <button
               type="button"
               onClick={() => setActiveTab('settings')}
-              className="hidden sm:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium text-ink-secondary hover:text-ink transition-colors cursor-pointer"
+              className="hidden xl:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium text-ink-secondary hover:text-ink transition-colors cursor-pointer"
+              title={authUser.name}
             >
               <User className="w-4 h-4 text-accent-text shrink-0" />
-              <span className="max-w-[96px] truncate">{authUser.name}</span>
+              <span className="max-w-[84px] truncate">{authUser.name}</span>
             </button>
             <button
               type="button"
               onClick={() => setActiveTab('settings')}
-              className={`w-8 h-8 flex items-center justify-center rounded-lg transition-colors cursor-pointer ${
+              className={`w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center rounded-lg transition-colors cursor-pointer ${
                 activeTab === 'settings'
                   ? 'bg-card-elevated text-accent-text'
                   : 'text-ink-muted hover:text-ink hover:bg-card-elevated'
               }`}
-              title="Настройки"
+              title={`Настройки (${authUser.name})`}
               aria-label="Настройки"
             >
               <Settings className="w-4 h-4" />
@@ -219,9 +240,9 @@ const AppShell: React.FC = () => {
       </header>
 
       {/* Main Split Workspace */}
-      <div className="relative z-10 flex-1 flex min-h-0">
-        <main className="flex-1 min-w-0 overflow-y-auto px-4 sm:px-6 py-5 pb-24 md:pb-8">
-          <div key={activeTab} className="max-w-4xl mx-auto animate-fade-up">
+      <div className="relative z-10 flex-1 flex min-h-0 min-w-0 w-full">
+        <main className="flex-1 min-w-0 overflow-y-auto px-3 sm:px-6 py-4 sm:py-5 pb-24 md:pb-8">
+          <div key={activeTab} className="max-w-4xl mx-auto min-w-0 animate-fade-up">
             {renderView()}
           </div>
         </main>
@@ -307,6 +328,8 @@ const AppShell: React.FC = () => {
           );
         })}
       </nav>
+      {/* PRO Modal (only opens when user clicks PRO) */}
+      <ProModal />
     </div>
   );
 };

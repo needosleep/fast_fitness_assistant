@@ -69,17 +69,18 @@ export const INITIAL_UI_PREFS: UIPreferences = {
 
 export const INITIAL_CUSTOM_FOODS: CustomFoodItem[] = [];
 
-export function createEmptyTodayReport(weightKg?: number): DailyReport {
-  const today = getTodayISO();
+export function createEmptyTodayReport(weightKg?: number, dateISO?: string): DailyReport {
+  const today = dateISO || getTodayISO();
   return {
     id: `rep-${today}`,
     date: today,
-    title: 'Сегодня',
+    title: today === getTodayISO() ? 'Сегодня' : `День ${today}`,
     summary: '',
     waterLiters: 0,
     bodyWeightKg: weightKg,
     meals: [],
     workouts: [],
+    chatMessages: createWelcomeMessages(),
     updatedAt: new Date().toISOString(),
   };
 }

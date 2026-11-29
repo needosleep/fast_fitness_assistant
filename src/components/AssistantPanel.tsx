@@ -3,7 +3,9 @@ import {
   AlertTriangle,
   ArrowUp,
   Check,
+  Crown,
   FileText,
+  Infinity as InfinityIcon,
   Loader2,
   Maximize2,
   Minimize2,
@@ -15,7 +17,9 @@ import {
 } from 'lucide-react';
 import type { MealEntry, PendingParsedProposal, WorkoutEntry } from '../domain/types';
 import { formatEnergy, rescaleMealByGrams } from '../engine/calculations';
+import { formatDateRu } from '../engine/exportFormatter';
 import { useAppState } from '../state/AppStateContext';
+import { NumericInput } from './NumericInput';
 
 interface AssistantPanelProps {
   mode: 'desktop' | 'mobile';
@@ -101,16 +105,16 @@ const ProposalConfirmationCard: React.FC<ProposalCardProps> = ({ messageId, prop
 
                 <div className="flex items-center justify-between gap-2 text-[11px] text-ink-muted">
                   <div className="flex items-center gap-1.5">
-                    <input
-                      type="number"
-                      min="10"
-                      max="3000"
+                    <NumericInput
+                      min={10}
+                      max={3000}
                       value={meal.grams ?? 100}
-                      onChange={(e) => {
-                        const val = Math.max(10, Number(e.target.value) || 10);
-                        setMeals((prev) =>
-                          prev.map((m) => (m.id === meal.id ? rescaleMealByGrams(m, val) : m)),
-                        );
+                      onCommit={(val) => {
+                        if (val !== undefined) {
+                          setMeals((prev) =>
+                            prev.map((m) => (m.id === meal.id ? rescaleMealByGrams(m, val) : m)),
+                          );
+                        }
                       }}
                       className="w-16 rounded bg-input border border-line px-1.5 py-0.5 text-ink tabular-nums"
                     />
@@ -162,26 +166,26 @@ const ProposalConfirmationCard: React.FC<ProposalCardProps> = ({ messageId, prop
                 </div>
 
                 <div className="flex items-center gap-2 text-[11px] text-ink-muted">
-                  <input
-                    type="number"
-                    min="5"
-                    max="480"
+                  <NumericInput
+                    min={5}
+                    max={480}
                     value={w.durationMin}
-                    onChange={(e) => {
-                      const nextMin = Math.max(5, Number(e.target.value) || 5);
-                      setWorkouts((prev) =>
-                        prev.map((item) =>
-                          item.id === w.id
-                            ? {
-                                ...item,
-                                durationMin: nextMin,
-                                caloriesBurned: Math.round(
-                                  (item.caloriesBurned / Math.max(1, item.durationMin)) * nextMin,
-                                ),
-                              }
-                            : item,
-                        ),
-                      );
+                    onCommit={(nextMin) => {
+                      if (nextMin !== undefined) {
+                        setWorkouts((prev) =>
+                          prev.map((item) =>
+                            item.id === w.id
+                              ? {
+                                  ...item,
+                                  durationMin: nextMin,
+                                  caloriesBurned: Math.round(
+                                    (item.caloriesBurned / Math.max(1, item.durationMin)) * nextMin,
+                                  ),
+                                }
+                              : item,
+                          ),
+                        );
+                      }
                     }}
                     className="w-16 rounded bg-input border border-line px-1.5 py-0.5 text-ink tabular-nums"
                   />
@@ -198,13 +202,14 @@ const ProposalConfirmationCard: React.FC<ProposalCardProps> = ({ messageId, prop
         <div className="flex items-center justify-between rounded-lg bg-card-inner border border-cyan-500/35 px-2.5 py-1.5 text-xs">
           <span className="text-cyan-600 dark:text-cyan-300 font-medium">Вода</span>
           <div className="flex items-center gap-1.5">
-            <input
-              type="number"
-              step="0.1"
-              min="0"
-              max="5"
+            <NumericInput
+              min={0}
+              max={5}
+              decimals={2}
               value={waterLiters}
-              onChange={(e) => setWaterLiters(Math.max(0, Number(e.target.value) || 0))}
+              onCommit={(v) => {
+                if (v !== undefined) setWaterLiters(v);
+              }}
               className="w-16 rounded bg-input border border-line px-1.5 py-0.5 text-ink tabular-nums"
             />
             <span className="text-ink-muted">л</span>
@@ -246,9 +251,9 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
   onToggleMobileFullscreen,
 }) => {
   const {
-    activeTab,
-    todayReport,
-    selectedReport,
+    activeChatReport,
+    todayISO,
+    isPro,
     messages,
     isParsing,
     sendAssistantMessage,
@@ -261,13 +266,14 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
   const [input, setInput] = useState('');
   const listRef = useRef<HTMLDivElement | null>(null);
 
-  const targetReport = activeTab === 'history' ? selectedReport : todayReport;
+  const targetReport = activeChatReport;
+  const isTodayChat = targetReport.date === todayISO;
 
   useEffect(() => {
     if (listRef.current) {
       listRef.current.scrollTop = listRef.current.scrollHeight;
     }
-  }, [messages.length, isParsing]);
+  }, [messages.length, isParsing, targetReport.id]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -292,13 +298,30 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
           <div className="flex items-center justify-center w-8 h-8 rounded-xl bg-accent text-accent-ink shrink-0">
             <Sparkles className="w-4 h-4" />
           </div>
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="text-sm font-semibold text-ink truncate">AI-чат</span>
-            {aiQuota?.llmEnabled && (
-              <span className="text-[11px] text-ink-faint tabular-nums">
-                {aiQuota.remaining}/{aiQuota.limit}
-              </span>
-            )}
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="text-sm font-semibold text-ink truncate">AI-чат</span>
+              {aiQuota?.llmEnabled &&
+                (isPro || aiQuota.isUnlimited ? (
+                  <span
+                    className="inline-flex items-center gap-1 rounded-md bg-accent-soft border border-accent-border px-1.5 py-0.5 text-[10px] font-bold text-accent-text shrink-0"
+                    title="Безлимитные запросы в PRO"
+                  >
+                    <Crown className="w-2.5 h-2.5 text-amber-400" />
+                    <InfinityIcon className="w-3 h-3" />
+                  </span>
+                ) : (
+                  <span
+                    className="text-[11px] text-ink-faint tabular-nums"
+                    title="Остаток умных запросов на сегодня (обновляется в 00:00)"
+                  >
+                    {aiQuota.remaining}/{aiQuota.limit}
+                  </span>
+                ))}
+            </div>
+            <div className="text-[10px] text-ink-faint truncate">
+              {isTodayChat ? 'Чат на сегодня' : `Чат за ${formatDateRu(targetReport.date)}`}
+            </div>
           </div>
         </div>
 
@@ -373,6 +396,12 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
 
       {/* Messages */}
       <div ref={listRef} className="flex-1 overflow-y-auto px-4 py-4 space-y-3">
+        {messages.length === 0 && !isTodayChat && (
+          <div className="rounded-2xl bg-card-inner border border-line p-4 text-center text-xs text-ink-muted">
+            За {formatDateRu(targetReport.date)} сообщений в чате не сохранено. Вы можете написать
+            сюда, чтобы дополнить этот день.
+          </div>
+        )}
         {messages.map((msg) => {
           const isUser = msg.role === 'user';
           return (

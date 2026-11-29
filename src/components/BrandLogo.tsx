@@ -2,13 +2,18 @@ import React from 'react';
 
 interface BrandLogoProps {
   size?: 'sm' | 'md' | 'lg';
+  /** Controls responsive visibility of the wordmark so dense headers never overflow */
+  textVisibility?: 'always' | 'app-header';
 }
 
 /**
  * Thematic FastFitnessAssistant logo:
  * Organic apple silhouette (nutrition) fused with an athletic pulse wave (fitness/activity).
  */
-export const BrandLogo: React.FC<BrandLogoProps> = ({ size = 'md' }) => {
+export const BrandLogo: React.FC<BrandLogoProps> = ({
+  size = 'md',
+  textVisibility = 'always',
+}) => {
   const iconBox =
     size === 'sm'
       ? 'w-8 h-8 rounded-xl'
@@ -18,8 +23,11 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({ size = 'md' }) => {
   const titleSize =
     size === 'sm' ? 'text-sm' : size === 'lg' ? 'text-lg' : 'text-[15px]';
 
+  const textVisibilityClass =
+    textVisibility === 'app-header' ? 'hidden sm:inline md:hidden lg:inline' : 'inline';
+
   return (
-    <div className="inline-flex items-center gap-2.5 group select-none">
+    <div className="inline-flex items-center gap-2 group select-none min-w-0">
       <div
         className={`${iconBox} relative flex items-center justify-center bg-accent text-accent-ink shadow-[0_6px_22px_rgba(184,249,53,0.28)] transition-transform duration-300 group-hover:scale-105 shrink-0`}
       >
@@ -50,7 +58,7 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({ size = 'md' }) => {
         </svg>
       </div>
 
-      <span className={`${titleSize} font-bold tracking-tight text-ink whitespace-nowrap`}>
+      <span className={`${textVisibilityClass} ${titleSize} font-bold tracking-tight text-ink whitespace-nowrap`}>
         Fast<span className="text-accent-text">Fitness</span>Assistant
       </span>
     </div>

@@ -3,6 +3,7 @@ import {
   Activity,
   AlertTriangle,
   BarChart3,
+  Crown,
   Flame,
   Pencil,
   Plus,
@@ -31,6 +32,7 @@ export const TodayView: React.FC = () => {
     units,
     reports,
     todayReport,
+    isPro,
     customFoods,
     quickAddCustomFood,
     adjustWater,
@@ -42,7 +44,6 @@ export const TodayView: React.FC = () => {
     setActiveTab,
     uiPrefs,
     updateUIPrefs,
-    loadSampleData,
   } = useAppState();
 
   const [showAddMeal, setShowAddMeal] = useState(false);
@@ -149,13 +150,6 @@ export const TodayView: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={loadSampleData}
-              className="rounded-xl bg-card-solid border border-accent-border text-ink px-3 py-1.5 text-xs hover:brightness-105 cursor-pointer"
-            >
-              Загрузить пример
-            </button>
-            <button
-              type="button"
               onClick={() => updateUIPrefs({ onboardingDismissed: true })}
               className="p-1.5 text-ink-muted hover:text-ink cursor-pointer"
               aria-label="Скрыть"
@@ -205,14 +199,16 @@ export const TodayView: React.FC = () => {
         <div>
           <div className="flex flex-wrap items-baseline justify-between gap-2 mb-2.5">
             <span className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
-              Дневная норма
+              {isPro && totals.caloriesBurned > 0
+                ? 'Дневная норма (с учётом тренировок)'
+                : 'Дневная норма'}
             </span>
             <div className="flex items-baseline gap-2 tabular-nums">
               <span className="text-lg font-semibold text-accent-text">
                 {formatEnergy(totals.caloriesIn, units, false)}
               </span>
               <span className="text-sm text-ink-muted">
-                / {formatEnergy(targets.calories, units)}
+                / {formatEnergy(isPro ? totals.adjustedTargetCalories : targets.calories, units)}
               </span>
             </div>
           </div>
@@ -220,21 +216,67 @@ export const TodayView: React.FC = () => {
           <div className="h-2 w-full rounded-full bg-card-elevated overflow-hidden">
             <div
               className="h-full rounded-full bg-accent transition-all duration-500"
-              style={{ width: `${Math.min(100, totals.calorieProgressPct)}%` }}
+              style={{
+                width: `${Math.min(100, isPro ? totals.adjustedProgressPct : totals.calorieProgressPct)}%`,
+              }}
             />
           </div>
 
           <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted tabular-nums">
+            {isPro ? (
+              <span>
+                {totals.adjustedRemainingCalories >= 0
+                  ? `С учётом тренировок осталось: ${formatEnergy(totals.adjustedRemainingCalories, units)}`
+                  : `Превышение (с учётом тренировок): +${formatEnergy(Math.abs(totals.adjustedRemainingCalories), units)}`}
+              </span>
+            ) : (
+              <span>
+                {totals.remainingCalories >= 0
+                  ? `Осталось: ${formatEnergy(totals.remainingCalories, units)}`
+                  : `Превышение: +${formatEnergy(Math.abs(totals.remainingCalories), units)}`}
+              </span>
+            )}
             <span>
-              {totals.remainingCalories >= 0
-                ? `Осталось: ${formatEnergy(totals.remainingCalories, units)}`
-                : `Превышение: +${formatEnergy(Math.abs(totals.remainingCalories), units)}`}
-            </span>
-            <span>
-              Расход: −{formatEnergy(totals.caloriesBurned, units)} · Нетто:{' '}
-              <strong className="text-ink">{formatEnergy(totals.netCalories, units)}</strong>
+              Расход: −{formatEnergy(totals.caloriesBurned, units)}
             </span>
           </div>
+
+          {isPro && (
+            <div className="mt-3.5 rounded-2xl bg-card-inner border border-accent-border/60 p-3.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-accent-text">
+                  <Crown className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Общее потребление с учётом тренировок</span>
+                </span>
+                <span className="text-[11px] text-ink-faint tabular-nums">
+                  {totals.netBalanceVsTarget <= 0
+                    ? `Дефицит ${formatEnergy(Math.abs(totals.netBalanceVsTarget), units)}`
+                    : `Профицит +${formatEnergy(totals.netBalanceVsTarget, units)}`}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs tabular-nums">
+                <div className="rounded-xl bg-card-solid border border-line px-2.5 py-2 min-w-0">
+                  <div className="text-[10px] text-ink-faint">Потреблено</div>
+                  <div className="font-semibold text-ink mt-0.5 truncate">
+                    +{formatEnergy(totals.caloriesIn, units)}
+                  </div>
+                </div>
+                <div className="rounded-xl bg-card-solid border border-line px-2.5 py-2 min-w-0">
+                  <div className="text-[10px] text-ink-faint">Тренировки</div>
+                  <div className="font-semibold text-orange-500 mt-0.5 truncate">
+                    −{formatEnergy(totals.caloriesBurned, units)}
+                  </div>
+                </div>
+                <div className="rounded-xl bg-card-solid border border-line px-2.5 py-2 min-w-0">
+                  <div className="text-[10px] text-ink-faint">Чистое (нетто)</div>
+                  <div className="font-semibold text-accent-text mt-0.5 truncate">
+                    {formatEnergy(totals.netCalories, units)}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
