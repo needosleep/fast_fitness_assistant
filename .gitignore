@@ -53,4 +53,6 @@ Desktop.ini
 tmp/
 coverage/
 *.png
-
+*.pptx
+*.pdf
+local_defense/
